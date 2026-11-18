@@ -83,7 +83,19 @@ yoraito-tax is an open-source, local-first tax preparation tool that handles US 
 | pytesseract | Apache-2.0 | 6K+ | 2026 | OCR for scanned documents | Yes - Apache-2.0, usable |
 
 ### Build approach
-Build from scratch. Study PSLmodels/Tax-Calculator (CC0) for tax calculation logic (brackets, deductions, credits are public domain facts). Study b-k/py1040 (GPL) for 1040 form logic but do not copy code. Study ustaxes/UsTaxes (AGPL) for UI/UX patterns but do not fork. Use pdfplumber for W-2/1099 PDF extraction. Use reportlab for generating IRS-acceptable PDF forms.
+Build from scratch, but reuse yoraito-core for shared infrastructure (paths, money, storage, secretstore, localapi, installkey).
+
+Study PSLmodels/Tax-Calculator (CC0) for tax calculation logic (brackets, deductions, credits are public domain facts). Study b-k/py1040 (GPL) for 1040 form logic but do not copy code. Study ustaxes/UsTaxes (AGPL) for UI/UX patterns but do not fork. Use pdfplumber for W-2/1099 PDF extraction. Use reportlab for generating IRS-acceptable PDF forms.
+
+### yoraito-core integration
+- `yoraito_core.paths` — data directory: `~/.yoraito/tax/`
+- `yoraito_core.money` — tax amounts as Decimal (never float)
+- `yoraito_core.storage.SnapshotStore` — DuckDB on Parquet for auditable storage
+- `yoraito_core.secretstore` — OS keychain for SSN encryption (AES-256)
+- `yoraito_core.localapi` — API guard (Host allowlist, Origin check, per-install key)
+- `yoraito_core.installkey` — per-install key for API authentication
+- `yoraito_core.llm` (to be created) — BYOAI LLM client (auto-detect Ollama, OpenAI, Anthropic)
+- `yoraito_core.oauth` — OAuth for IRS e-file API (future)
 
 ---
 
@@ -336,13 +348,18 @@ Build from scratch. Study PSLmodels/Tax-Calculator (CC0) for tax calculation log
 ### Technology Stack
 
 - **Base:** Build from scratch — Python + FastAPI + DuckDB
-- **Database:** DuckDB (local, on Parquet files) — no Postgres needed
+- **Shared Core:** yoraito-core (paths, money, storage, secretstore, installkey, localapi, oauth, ratelimit)
+- **Database:** DuckDB (local, on Parquet files) — no Postgres needed (via yoraito-core storage patterns)
+- **Money:** yoraito-core.money (Decimal, never float) — SCALE = DECIMAL(18,4)
+- **Paths:** yoraito-core.paths (yoraito_home, app_dir, storage_root) — shared ~/.yoraito/tax/
+- **Secrets:** yoraito-core.secretstore (OS keychain for SSN encryption (AES-256), API keys)
+- **API Guard:** yoraito-core.localapi (Host allowlist, Origin check, no CORS, per-install key)
 - **PDF Generation:** reportlab (IRS-acceptable form layout)
 - **PDF Parsing:** pdfplumber (W-2, 1099 extraction) + pytesseract (OCR for scanned)
 - **Frontend:** React + Tailwind (or single-page HTML/JS for MVP)
 - **MCP Server:** Python (mcp library)
-- **Desktop Wrapper (Optional):** Tauri v2 or Electron
-- **AI:** OpenAI-compatible endpoints (BYOAI)
+- **Desktop Wrapper (Optional):** Tauri v2 or yoraito-desktop template
+- **AI:** OpenAI-compatible endpoints (BYOAI) via yoraito-core.llm (to be created)
 
 ### Data Schema
 
@@ -611,7 +628,19 @@ CREATE TABLE audit_log (
 | reportlab | BSD | 1K+ | Python | PDF generation | Yes - BSD, usable |
 
 ### Build approach
-Build from scratch. Study PSLmodels/Tax-Calculator (CC0) for tax calculation logic (brackets, deductions, credits are public domain facts). Study b-k/py1040 (GPL) for 1040 form logic but do not copy code. Study ustaxes/UsTaxes (AGPL) for UI/UX patterns but do not fork. Use pdfplumber for W-2/1099 PDF extraction. Use reportlab for generating IRS-acceptable PDF forms.
+Build from scratch, but reuse yoraito-core for shared infrastructure (paths, money, storage, secretstore, localapi, installkey).
+
+Study PSLmodels/Tax-Calculator (CC0) for tax calculation logic (brackets, deductions, credits are public domain facts). Study b-k/py1040 (GPL) for 1040 form logic but do not copy code. Study ustaxes/UsTaxes (AGPL) for UI/UX patterns but do not fork. Use pdfplumber for W-2/1099 PDF extraction. Use reportlab for generating IRS-acceptable PDF forms.
+
+### yoraito-core integration
+- `yoraito_core.paths` — data directory: `~/.yoraito/tax/`
+- `yoraito_core.money` — tax amounts as Decimal (never float)
+- `yoraito_core.storage.SnapshotStore` — DuckDB on Parquet for auditable storage
+- `yoraito_core.secretstore` — OS keychain for SSN encryption (AES-256)
+- `yoraito_core.localapi` — API guard (Host allowlist, Origin check, per-install key)
+- `yoraito_core.installkey` — per-install key for API authentication
+- `yoraito_core.llm` (to be created) — BYOAI LLM client (auto-detect Ollama, OpenAI, Anthropic)
+- `yoraito_core.oauth` — OAuth for IRS e-file API (future)
 
 ---
 
@@ -691,12 +720,16 @@ OpenWork Cloud provides LLM provider management and cloud automations, but does 
 
 **Conclusion**: OpenWork Cloud is about managing LLM providers and running cloud automations, not about providing code generation or model access as a service. Users still need to bring their own AI (Ollama, OpenAI, Anthropic, etc.).
 
+### Claude Code (Anthropic)
+Claude Code is an AI coding assistant that runs in the terminal. It is NOT a runtime dependency or a service that yoraito-tax calls. It is a development tool used to build yoraito-tax. The yoraito-tax app itself does not depend on Claude Code.
+
 ### yoraito-core LLM Module
 The `yoraito_core.llm` module (to be created) will provide:
 - Auto-detection of available LLMs (Ollama, LM Studio, vLLM, OpenAI, Anthropic)
 - Unified interface for all Yoraito tools
 - BYOAI support (users bring their own model)
-- No dependency on cloud subscriptions
+- No dependency on cloud subscriptions or Claude Code
+- Works offline with local models (Ollama, LM Studio)
 
 ---
 
