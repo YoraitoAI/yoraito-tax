@@ -97,3 +97,44 @@ def test_full_return_state_tax_all_states():
     for state in get_all_states():
         result = calculate_full_return("single", income_items, [], [], use_standard=True, state=state["code"])
         assert result["state_tax"] >= 0, f"Negative state tax for {state['code']}"
+
+
+def test_full_return_with_itemized():
+    income_items = [{"type": "wages", "amount": 100000}]
+    result = calculate_full_return("single", income_items, [], [], use_standard=False, use_itemized=True,
+                                  medical_expenses=5000, salt=10000, mortgage_interest=8000, charitable_cash=3000)
+    assert result["total_income"] == 100000
+    assert result["itemized_deduction"] > 0
+    assert result["itemized_breakdown"] is not None
+
+
+def test_full_return_with_capital_gains():
+    income_items = [{"type": "wages", "amount": 75000}]
+    result = calculate_full_return("single", income_items, [], [], use_standard=True,
+                                  short_term_gains=5000, short_term_losses=1000, long_term_gains=3000, long_term_losses=0)
+    assert result["total_income"] > 75000  # capital gains added
+    assert result["capital_gains"]["is_gain"] is True
+
+
+def test_full_return_with_self_employment():
+    income_items = [{"type": "wages", "amount": 50000}]
+    result = calculate_full_return("single", income_items, [], [], use_standard=True,
+                                  se_gross_receipts=30000, se_expenses=5000)
+    assert result["self_employment"]["net_profit"] == 25000.0
+    assert result["self_employment"]["se_tax"] > 0
+    assert result["total_income"] > 50000  # SE income added
+
+
+def test_full_return_with_rental():
+    income_items = [{"type": "wages", "amount": 75000}]
+    result = calculate_full_return("single", income_items, [], [], use_standard=True,
+                                  rental_income=24000, rental_expenses=10000)
+    assert result["total_income"] == 89000  # 75000 + 14000
+
+
+def test_full_return_with_above_the_line():
+    income_items = [{"type": "wages", "amount": 75000}]
+    result = calculate_full_return("single", income_items, [], [], use_standard=True,
+                                  student_loan_interest=2500, educator_expenses=300, hsa_contributions=4000)
+    assert result["above_the_line"] > 0
+    assert result["agi"] < 75000  # AGI reduced by adjustments

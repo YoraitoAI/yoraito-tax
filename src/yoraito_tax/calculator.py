@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from decimal import Decimal, ROUND_HALF_UP
 from .state_tax import calculate_state_tax
+from .deductions import calculate_itemized_deductions, calculate_above_the_line, calculate_capital_gains
+from .self_employment import calculate_schedule_c, calculate_rental_income, calculate_retirement_distribution
 from typing import Any
 
 # 2025 Tax Brackets (for 2025 tax year, filed in 2026)
@@ -194,6 +196,33 @@ def calculate_full_return(
     num_dependents: int = 0,
     num_qualifying_children: int = 0,
     state: str = "",
+    # Schedule A itemized deductions
+    medical_expenses: float = 0.0,
+    salt: float = 0.0,
+    mortgage_interest: float = 0.0,
+    charitable_cash: float = 0.0,
+    charitable_noncash: float = 0.0,
+    casualty_loss: float = 0.0,
+    other_itemized: float = 0.0,
+    # Schedule 1 above-the-line
+    student_loan_interest: float = 0.0,
+    educator_expenses: float = 0.0,
+    hsa_contributions: float = 0.0,
+    ira_contributions: float = 0.0,
+    alimony_paid: float = 0.0,
+    # Schedule C self-employment
+    se_gross_receipts: float = 0.0,
+    se_expenses: float = 0.0,
+    # Schedule D capital gains
+    short_term_gains: float = 0.0,
+    short_term_losses: float = 0.0,
+    long_term_gains: float = 0.0,
+    long_term_losses: float = 0.0,
+    # Schedule E rental
+    rental_income: float = 0.0,
+    rental_expenses: float = 0.0,
+    # Itemized vs standard
+    use_itemized: bool = False,
 ) -> dict:
     """Calculate a full tax return.
 
@@ -205,13 +234,53 @@ def calculate_full_return(
     total_income = sum(item.get("amount", 0) for item in income_items)
     calculations.append({"line": "9", "description": "Total income", "amount": total_income})
 
-    # Adjustments (above-the-line deductions)
-    adjustments = sum(d.get("amount", 0) for d in deductions_list if d.get("type", "").startswith("adjustment_"))
+    # Above-the-line deductions (Schedule 1)
+    atl = calculate_above_the_line(
+        student_loan_interest=student_loan_interest,
+        educator_expenses=educator_expenses,
+        hsa_contributions=hsa_contributions,
+        ira_contributions=ira_contributions,
+        se_tax_deduction=0,  # calculated below
+        agi=total_income,
+    )
+    adjustments = atl["total_above_the_line"]
+
+    # Self-employment income (adds to total income and adjustments)
+    se_income = 0.0
+    se_tax = 0.0
+    se_deduction = 0.0
+    if se_gross_receipts > 0:
+        se_result = calculate_schedule_c(gross_receipts=se_gross_receipts, other_expenses=se_expenses)
+        se_income = se_result["net_profit"]
+        total_income += se_income
+        se_tax, se_deduction = calculate_self_employment_tax(se_income)
+        adjustments += se_deduction
+
+    # Capital gains
+    cap_gains = calculate_capital_gains(short_term_gains, short_term_losses, long_term_gains, long_term_losses)
+    if cap_gains["total_net"] != 0:
+        total_income += cap_gains["total_net"]
+
+    # Rental income
+    if rental_income > 0 or rental_expenses > 0:
+        from .self_employment import calculate_rental_income
+        rental_result = calculate_rental_income(rents_received=rental_income, other=rental_expenses)
+        total_income += rental_result["net_income"]
+
+    # Recalculate AGI with all adjustments
     agi = total_income - adjustments
     calculations.append({"line": "11", "description": "Adjusted Gross Income (AGI)", "amount": agi})
 
     # Deductions
-    if use_standard:
+    if use_itemized:
+        itemized = calculate_itemized_deductions(
+            medical_expenses=medical_expenses, agi=agi,
+            salt=salt, mortgage_interest=mortgage_interest,
+            charitable_cash=charitable_cash, charitable_noncash=charitable_noncash,
+            casualty_loss=casualty_loss, other_deductions=other_itemized,
+        )
+        deduction_amount = itemized["total_itemized"]
+    elif use_standard:
         deduction_amount = calculate_standard_deduction(filing_status, age_65_plus, blind)
     else:
         deduction_amount = sum(d.get("amount", 0) for d in deductions_list if not d.get("type", "").startswith("adjustment_"))
@@ -232,14 +301,17 @@ def calculate_full_return(
     federal_tax, marginal_rate, bracket_breakdown = calculate_federal_tax(taxable_income, filing_status)
     calculations.append({"line": "16", "description": "Federal income tax", "amount": federal_tax})
 
-    # Self-employment tax
-    se_tax = 0
-    se_deduction = 0
-    for item in income_items:
-        if item.get("type") == "self_employment":
-            se_tax, se_deduction = calculate_self_employment_tax(item.get("amount", 0))
-    if se_tax > 0:
-        calculations.append({"line": "23", "description": "Self-employment tax", "amount": se_tax})
+    # Self-employment tax (from Schedule C or income items)
+    if se_gross_receipts == 0:
+        for item in income_items:
+            if item.get("type") == "self_employment":
+                se_income = item.get("amount", 0)
+                se_tax, se_deduction = calculate_self_employment_tax(se_income)
+                if se_tax > 0:
+                    calculations.append({"line": "23", "description": "Self-employment tax", "amount": se_tax})
+    else:
+        if se_tax > 0:
+            calculations.append({"line": "23", "description": "Self-employment tax", "amount": se_tax})
 
     # Additional Medicare Tax (simplified)
     additional_medicare = 0
@@ -321,5 +393,9 @@ def calculate_full_return(
         "bracket_breakdown": bracket_breakdown,
         "calculations": calculations,
         "standard_deduction": deduction_amount if use_standard else 0,
-        "itemized_deduction": deduction_amount if not use_standard else 0,
+        "itemized_deduction": deduction_amount if use_itemized else 0,
+        "above_the_line": adjustments,
+        "itemized_breakdown": calculate_itemized_deductions(medical_expenses=medical_expenses, agi=agi, salt=salt, mortgage_interest=mortgage_interest, charitable_cash=charitable_cash, charitable_noncash=charitable_noncash, casualty_loss=casualty_loss, other_deductions=other_itemized) if use_itemized else None,
+        "capital_gains": calculate_capital_gains(short_term_gains, short_term_losses, long_term_gains, long_term_losses),
+        "self_employment": {"net_profit": se_income, "se_tax": se_tax} if se_gross_receipts > 0 else None,
     }
