@@ -25,7 +25,7 @@ def test_list_tools():
         assert "tax_generate_forms" in names
         assert "tax_export" in names
         assert "tax_lineage" in names
-        assert len(names) == 17
+        assert len(names) == 20
     asyncio.run(main())
 
 

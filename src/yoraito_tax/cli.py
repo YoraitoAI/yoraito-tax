@@ -14,6 +14,7 @@ from .parser import parse_pdf, parse_csv, detect_document_type
 from .workpapers import build_checklist, match_documents, detect_wrong_year_documents, detect_duplicate_documents, auto_build_leadsheet, save_leadsheet, save_workpapers, get_workpapers, get_leadsheet
 from .intake import read_prior_year_return, build_intake_checklist, get_intake_questions
 from .batch_ingest import ingest_batch, ingest_from_directory
+from .efile import prepare_efile_package, validate_efile_eligibility, generate_efile_xml
 
 
 def main(argv=None):
@@ -111,6 +112,12 @@ def main(argv=None):
     idir.add_argument("directory")
     idir.add_argument("--taxpayer", required=True)
     idir.add_argument("--year", type=int, required=True)
+
+    # efile
+    ef = sub.add_parser("efile", help="Prepare e-file package")
+    ef.add_argument("return_id")
+    ef.add_argument("--validate", action="store_true", help="Validate eligibility only")
+    ef.add_argument("--xml", action="store_true", help="Generate MeF XML")
 
     # web
     web = sub.add_parser("web", help="Start web app")
@@ -506,6 +513,18 @@ def main(argv=None):
                 print(f"ERROR: {r.get('file', '')}: {r['error']}")
             else:
                 print(f"OK: {r['file']} -> {r['type']} (doc: {r['doc_id']})")
+
+    elif args.cmd == "efile":
+        if args.validate:
+            result = validate_efile_eligibility(args.return_id)
+        elif args.xml:
+            result = generate_efile_xml(args.return_id)
+            print(result)
+            result = None
+        else:
+            result = prepare_efile_package(args.return_id)
+        if result:
+            print(json.dumps(result, indent=2))
 
     elif args.cmd == "web":
         import os

@@ -315,6 +315,19 @@ def api_intake(return_id: str = Form(...)):
     return JSONResponse(content={"prior_info": prior_info, "checklist": checklist, "questions": questions})
 
 
+
+@app.post("/api/efile/prepare")
+def api_prepare_efile(return_id: str = Form(...)):
+    from yoraito_tax.efile import prepare_efile_package
+    return JSONResponse(content=prepare_efile_package(return_id))
+
+
+@app.post("/api/efile/validate")
+def api_validate_efile(return_id: str = Form(...)):
+    from yoraito_tax.efile import validate_efile_eligibility
+    return JSONResponse(content=validate_efile_eligibility(return_id))
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok", "port": int(os.environ.get("YORAITO_PORT", DEFAULT_PORT))}

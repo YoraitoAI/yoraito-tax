@@ -286,6 +286,28 @@ def tax_ingest_directory(directory: str, taxpayer_id: str, year: int) -> str:
 
 
 
+@mcp.tool()
+def tax_prepare_efile(return_id: str) -> str:
+    """Prepare an e-file package for a tax return (validation only, no IRS submission)."""
+    from yoraito_tax.efile import prepare_efile_package
+    return json.dumps(prepare_efile_package(return_id), indent=2)
+
+
+@mcp.tool()
+def tax_validate_efile(return_id: str) -> str:
+    """Check if a return is eligible for e-file."""
+    from yoraito_tax.efile import validate_efile_eligibility
+    return json.dumps(validate_efile_eligibility(return_id), indent=2)
+
+
+@mcp.tool()
+def tax_generate_efile_xml(return_id: str) -> str:
+    """Generate IRS MeF XML for a return (preparation only)."""
+    from yoraito_tax.efile import generate_efile_xml
+    return generate_efile_xml(return_id)
+
+
+
 def main():
     mcp.run(transport="stdio")
 
