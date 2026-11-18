@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xsi:type="TaskPaneApp">
+  <Id>cc6f24d7-4cb2-48cd-a071-81fb7af03237</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>Yoraito</ProviderName>
+  <DefaultLocale>en-US</DefaultLocale>
+  <DisplayName DefaultValue="Yoraito Tax"/>
+  <Description DefaultValue="Prepare and file tax returns"/>
+  <IconUrl DefaultValue="http://localhost:17844/static/icon.png"/>
+  <HighResolutionIconUrl DefaultValue="http://localhost:17844/static/icon.png"/>
+  <SupportUrl DefaultValue="https://github.com/YoraitoAI/yoraito-tax"/>
+  <AppDomains>
+    <AppDomain>localhost</AppDomain>
+  </AppDomains>
+  <Hosts>
+    <Host Name="Workbook"/>
+  </Hosts>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="http://localhost:17844/static/excel-addin.html"/>
+  </DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+</OfficeApp>
