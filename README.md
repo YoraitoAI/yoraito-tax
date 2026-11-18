@@ -75,6 +75,8 @@ yoraito-tax is an open-source, local-first tax preparation tool that handles US 
 
 All Yoraito tools share common infrastructure and patterns. yoraito-tax should reuse these to avoid reinventing the wheel:
 
+**Key insight from SignalsHQ comparison**: SignalsHQ's "Filing Agent" (enters data into existing tax software) is NOT something we should build. Instead, we generate IRS-acceptable PDFs directly. This keeps us independent of proprietary tax software.
+
 ### Core Infrastructure (yoraito-core)
 - `yoraito_core.paths` — data directory: `~/.yoraito/tax/`
 - `yoraito_core.money` — tax amounts as Decimal (never float)
@@ -123,6 +125,7 @@ All Yoraito tools share common infrastructure and patterns. yoraito-tax should r
 | PSLmodels/Tax-Calculator | CC0-1.0 | 322 | 2026-11 | US federal tax microsimulation (Python) | Study for tax math (public domain) |
 | b-k/py1040 | GPL-2.0 | 338 | 2026-04 | US personal income tax calculator (Python) | Study only (GPL) |
 | ustaxes/UsTaxes | AGPL-3.0 | 1,687 | 2026-11 | Tax filing web application (TypeScript) | Study only (AGPL) |
+| signalshq | Proprietary | N/A | 2026-11 | AI infrastructure for tax firms (cloud SaaS) | Study (commercial, enterprise pricing) |
 | Shoobx/pyocf | MIT | 8 | 2026-09 | Python bindings for OCF (Open Cap Format) | Yes - MIT, usable |
 | pdfplumber | MIT | 3.5K+ | 2026 | PDF table extraction | Yes - MIT, usable |
 | pytesseract | Apache-2.0 | 6K+ | 2026 | OCR for scanned documents | Yes - Apache-2.0, usable |
@@ -142,6 +145,7 @@ Build from scratch, but reuse shared Yoraito infrastructure for faster developme
 - PSLmodels/Tax-Calculator (CC0) — tax calculation logic (brackets, deductions, credits are public domain facts)
 - b-k/py1040 (GPL) — 1040 form logic
 - ustaxes/UsTaxes (AGPL) — UI/UX patterns
+- signalshq.io — AI intake, workpapers, leadsheet, and advisory patterns
 
 **Reuse (MIT/Apache/BSD):**
 - pdfplumber (MIT) — W-2/1099 PDF extraction (already in recon)
