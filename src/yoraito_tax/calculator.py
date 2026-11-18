@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from decimal import Decimal, ROUND_HALF_UP
+from .state_tax import calculate_state_tax
 from typing import Any
 
 # 2025 Tax Brackets (for 2025 tax year, filed in 2026)
@@ -192,6 +193,7 @@ def calculate_full_return(
     blind: bool = False,
     num_dependents: int = 0,
     num_qualifying_children: int = 0,
+    state: str = "",
 ) -> dict:
     """Calculate a full tax return.
 
@@ -290,6 +292,14 @@ def calculate_full_return(
 
     effective_rate = calculate_effective_rate(total_tax, total_income)
 
+    # State tax
+    state_tax = 0.0
+    state_info = {}
+    if state:
+        state_result = calculate_state_tax(state, taxable_income, filing_status)
+        state_tax = state_result.get("tax", 0.0)
+        state_info = state_result
+
     return {
         "filing_status": filing_status,
         "total_income": total_income,
@@ -306,6 +316,8 @@ def calculate_full_return(
         "refund_or_owed": refund_or_owed,
         "effective_rate": effective_rate,
         "marginal_rate": marginal_rate,
+        "state_tax": state_tax,
+        "state_info": state_info,
         "bracket_breakdown": bracket_breakdown,
         "calculations": calculations,
         "standard_deduction": deduction_amount if use_standard else 0,

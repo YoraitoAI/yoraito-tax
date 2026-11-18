@@ -79,7 +79,7 @@ def ingest_document(file: UploadFile = File(...), taxpayer_id: str = Form(...), 
 
 
 @app.post("/api/calculate")
-def calculate(return_id: str = Form(...)):
+def calculate(return_id: str = Form(...), state: str = Form("")):
     store = TaxStore()
     ret = store.conn.execute("SELECT * FROM tax_returns WHERE id = ?", [return_id]).fetchone()
     if not ret:
@@ -99,6 +99,7 @@ def calculate(return_id: str = Form(...)):
         deductions_list=deductions,
         credits_list=credits,
         use_standard=True,
+        state=state,
     )
     return JSONResponse(content=result)
 

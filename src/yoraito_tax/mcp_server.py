@@ -88,8 +88,8 @@ def tax_ingest_document(file_path: str, taxpayer_id: str, year: int) -> str:
 
 
 @mcp.tool()
-def tax_calculate(return_id: str) -> str:
-    """Calculate tax liability for a return."""
+def tax_calculate(return_id: str, state: str = "") -> str:
+    """Calculate tax liability for a return. Optionally include state tax."""
     store = TaxStore()
     ret = store.conn.execute("SELECT * FROM tax_returns WHERE id = ?", [return_id]).fetchone()
     if not ret:
@@ -108,6 +108,7 @@ def tax_calculate(return_id: str) -> str:
         deductions_list=deductions,
         credits_list=credits,
         use_standard=True,
+        state=state,
     )
     return json.dumps(result, indent=2)
 

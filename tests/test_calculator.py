@@ -73,3 +73,27 @@ def test_full_return_with_withholding():
 def test_effective_rate():
     assert calculate_effective_rate(8500, 75000) == 11.33
     assert calculate_effective_rate(0, 0) == 0.0
+
+
+def test_full_return_with_state():
+    income_items = [{"type": "wages", "amount": 75000}]
+    result = calculate_full_return("single", income_items, [], [], use_standard=True, state="CA")
+    assert result["total_income"] == 75000
+    assert result["state_tax"] > 0
+    assert result["state_info"]["name"] == "California"
+
+
+def test_full_return_no_state_tax():
+    income_items = [{"type": "wages", "amount": 75000}]
+    result = calculate_full_return("single", income_items, [], [], use_standard=True, state="TX")
+    assert result["state_tax"] == 0.0
+    assert result["state_info"]["type"] == "none"
+
+
+def test_full_return_state_tax_all_states():
+    """State tax calculation should work for all 50 states + DC."""
+    from yoraito_tax.state_tax import get_all_states
+    income_items = [{"type": "wages", "amount": 80000}]
+    for state in get_all_states():
+        result = calculate_full_return("single", income_items, [], [], use_standard=True, state=state["code"])
+        assert result["state_tax"] >= 0, f"Negative state tax for {state['code']}"

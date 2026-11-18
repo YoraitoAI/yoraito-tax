@@ -50,6 +50,7 @@ def main(argv=None):
     # calculate
     calc = sub.add_parser("calculate", help="Calculate tax return")
     calc.add_argument("return_id")
+    calc.add_argument("--state", default="", help="State code for state tax (e.g., CA, NY, TX)")
 
     # report
     rep = sub.add_parser("report", help="Generate tax report")
@@ -182,6 +183,7 @@ def main(argv=None):
             deductions_list=deductions,
             credits_list=credits,
             use_standard=True,
+            state=args.state,
         )
 
         # Save calculations
@@ -211,6 +213,8 @@ def main(argv=None):
         print(f"  {'Refund' if result['refund_or_owed'] >= 0 else 'Amount Owed'}: ${abs(result['refund_or_owed']):,.2f}")
         print(f"  Effective Rate: {result['effective_rate']}%")
         print(f"  Marginal Rate: {result['marginal_rate'] * 100:.0f}%")
+        if result.get("state_tax", 0) > 0:
+            print(f"  State Tax ({result['state_info'].get('name', args.state)}): ${result['state_tax']:,.2f}")
 
     elif args.cmd == "report":
         store = TaxStore()
