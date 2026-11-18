@@ -228,6 +228,72 @@ def api_report(return_id: str = Form(...)):
     return JSONResponse(content={"report": report})
 
 
+@app.post("/api/workpapers")
+def api_workpapers(return_id: str = Form(...)):
+    store = TaxStore()
+    income_items = store.get_income_items(return_id)
+    documents = store.conn.execute("SELECT * FROM documents").fetchall()
+    doc_cols = [d[0] for d in store.conn.description]
+    docs = [dict(zip(doc_cols, r)) for r in documents]
+    for d in docs:
+        if isinstance(d.get("extracted_data"), str):
+            try:
+                d["extracted_data"] = json.loads(d["extracted_data"])
+            except Exception:
+                pass
+    from yoraito_tax.workpapers import build_checklist, match_documents, detect_wrong_year_documents, detect_duplicate_documents, save_workpapers
+    checklist = build_checklist(return_id, income_items, docs)
+    checklist = match_documents(checklist, docs)
+    wrong_year = detect_wrong_year_documents(checklist, docs, 2025)
+    duplicates = detect_duplicate_documents(docs)
+    save_workpapers(store, return_id, checklist)
+    store.close()
+    return JSONResponse(content={"checklist": checklist, "wrong_year": wrong_year, "duplicates": duplicates})
+
+
+@app.post("/api/leadsheet")
+def api_leadsheet(return_id: str = Form(...)):
+    store = TaxStore()
+    income_items = store.get_income_items(return_id)
+    deductions = store.get_deductions(return_id)
+    credits = store.get_credits(return_id)
+    calculations = store.get_calculations(return_id)
+    documents = store.conn.execute("SELECT * FROM documents").fetchall()
+    doc_cols = [d[0] for d in store.conn.description]
+    docs = [dict(zip(doc_cols, r)) for r in documents]
+    for d in docs:
+        if isinstance(d.get("extracted_data"), str):
+            try:
+                d["extracted_data"] = json.loads(d["extracted_data"])
+            except Exception:
+                pass
+    from yoraito_tax.workpapers import auto_build_leadsheet, save_leadsheet
+    ls = auto_build_leadsheet(return_id, income_items, deductions, credits, calculations, docs)
+    save_leadsheet(store, return_id, ls)
+    store.close()
+    return JSONResponse(content={"leadsheet": ls})
+
+
+@app.post("/api/intake")
+def api_intake(return_id: str = Form(...)):
+    store = TaxStore()
+    documents = store.conn.execute("SELECT * FROM documents").fetchall()
+    doc_cols = [d[0] for d in store.conn.description]
+    docs = [dict(zip(doc_cols, r)) for r in documents]
+    for d in docs:
+        if isinstance(d.get("extracted_data"), str):
+            try:
+                d["extracted_data"] = json.loads(d["extracted_data"])
+            except Exception:
+                pass
+    from yoraito_tax.intake import read_prior_year_return, build_intake_checklist, get_intake_questions
+    prior_info = read_prior_year_return(docs)
+    checklist = build_intake_checklist(prior_info, docs)
+    questions = get_intake_questions(prior_info, docs)
+    store.close()
+    return JSONResponse(content={"prior_info": prior_info, "checklist": checklist, "questions": questions})
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok", "port": int(os.environ.get("YORAITO_PORT", DEFAULT_PORT))}

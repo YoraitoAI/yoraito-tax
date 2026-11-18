@@ -11,6 +11,8 @@ from .models import Taxpayer, FilingStatus, TaxReturn, ReturnStatus, TaxYear
 from .storage import TaxStore
 from .calculator import calculate_full_return
 from .parser import parse_pdf, parse_csv, detect_document_type
+from .workpapers import build_checklist, match_documents, detect_wrong_year_documents, detect_duplicate_documents, auto_build_leadsheet, save_leadsheet, save_workpapers, get_workpapers, get_leadsheet
+from .intake import read_prior_year_return, build_intake_checklist, get_intake_questions
 
 
 def main(argv=None):
@@ -82,6 +84,20 @@ def main(argv=None):
     bulk_export = bulk_sub.add_parser("export", help="Export all returns in a batch as PDFs")
     bulk_export.add_argument("batch_id")
     bulk_export.add_argument("--out-dir", default="bulk_output")
+
+    # workpapers
+    wp = sub.add_parser("workpapers", help="Build document checklist and workpapers")
+    wp.add_argument("return_id")
+    wp.add_argument("--docs", nargs="*", default=[], help="Document IDs to match")
+
+    # leadsheet
+    ls = sub.add_parser("leadsheet", help="Auto-build leadsheet from return data")
+    ls.add_argument("return_id")
+
+    # intake
+    intake = sub.add_parser("intake", help="AI-assisted intake from prior year")
+    intake.add_argument("return_id")
+    intake.add_argument("--prior-docs", nargs="*", default=[], help="Prior year document IDs")
 
     # web
     web = sub.add_parser("web", help="Start web app")
@@ -385,6 +401,82 @@ def main(argv=None):
             out_path = os.path.join(args.out_dir, f"{item['taxpayer_name'].replace(' ', '_')}.pdf")
             print(f"  {item['taxpayer_name']} -> {out_path}")
         print("Bulk export complete.")
+
+    elif args.cmd == "workpapers":
+        store = TaxStore()
+        income_items = store.get_income_items(args.return_id)
+        documents = store.conn.execute("SELECT * FROM documents").fetchall()
+        doc_cols = [d[0] for d in store.conn.description]
+        docs = [dict(zip(doc_cols, r)) for r in documents]
+        # Parse extracted_data
+        for d in docs:
+            if isinstance(d.get("extracted_data"), str):
+                try:
+                    d["extracted_data"] = json.loads(d["extracted_data"])
+                except Exception:
+                    pass
+        checklist = build_checklist(args.return_id, income_items, docs)
+        checklist = match_documents(checklist, docs)
+        wrong_year = detect_wrong_year_documents(checklist, docs, 2025)
+        duplicates = detect_duplicate_documents(docs)
+        save_workpapers(store, args.return_id, checklist)
+        store.close()
+        print(f"Workpapers built: {len(checklist)} items")
+        for item in checklist:
+            print(f"  [{item['status']}] {item['item']}")
+        if wrong_year:
+            print(f"\nWrong-year warnings: {len(wrong_year)}")
+            for w in wrong_year:
+                print(f"  - {w['issue']}")
+        if duplicates:
+            print(f"\nDuplicate warnings: {len(duplicates)}")
+            for d in duplicates:
+                print(f"  - {d['issue']}")
+
+    elif args.cmd == "leadsheet":
+        store = TaxStore()
+        income_items = store.get_income_items(args.return_id)
+        deductions = store.get_deductions(args.return_id)
+        credits = store.get_credits(args.return_id)
+        calculations = store.get_calculations(args.return_id)
+        documents = store.conn.execute("SELECT * FROM documents").fetchall()
+        doc_cols = [d[0] for d in store.conn.description]
+        docs = [dict(zip(doc_cols, r)) for r in documents]
+        for d in docs:
+            if isinstance(d.get("extracted_data"), str):
+                try:
+                    d["extracted_data"] = json.loads(d["extracted_data"])
+                except Exception:
+                    pass
+        ls = auto_build_leadsheet(args.return_id, income_items, deductions, credits, calculations, docs)
+        save_leadsheet(store, args.return_id, ls)
+        store.close()
+        print(f"Leadsheet built: {len(ls)} lines")
+        for line in ls:
+            print(f"  Line {line['line_number']}: {line['description']} = ${line['amount']:,.2f}")
+
+    elif args.cmd == "intake":
+        store = TaxStore()
+        documents = store.conn.execute("SELECT * FROM documents").fetchall()
+        doc_cols = [d[0] for d in store.conn.description]
+        docs = [dict(zip(doc_cols, r)) for r in documents]
+        for d in docs:
+            if isinstance(d.get("extracted_data"), str):
+                try:
+                    d["extracted_data"] = json.loads(d["extracted_data"])
+                except Exception:
+                    pass
+        prior_info = read_prior_year_return(docs)
+        checklist = build_intake_checklist(prior_info, docs)
+        questions = get_intake_questions(prior_info, docs)
+        store.close()
+        print(f"Intake checklist: {len(checklist)} items")
+        for item in checklist:
+            print(f"  [{item['status']}] {item['item']}")
+        if questions:
+            print(f"\nSuggested questions:")
+            for q in questions:
+                print(f"  - {q}")
 
     elif args.cmd == "web":
         import os
