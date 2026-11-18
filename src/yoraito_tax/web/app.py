@@ -49,6 +49,30 @@ def create_taxpayer(first_name: str = Form(...), last_name: str = Form(...),
     return JSONResponse(content={"id": taxpayer.id, "name": f"{first_name} {last_name}"})
 
 
+@app.post("/api/return")
+def create_return(taxpayer_id: str = Form(...), year: int = Form(...), filing_status: str = Form("")):
+    import uuid
+    from datetime import datetime
+    store = TaxStore()
+    years = store.conn.execute("SELECT id FROM tax_years WHERE year = ?", [year]).fetchone()
+    if years:
+        year_id = years[0]
+    else:
+        year_id = str(uuid.uuid4())[:8]
+        store.conn.execute("INSERT INTO tax_years (id, year, status, created_at) VALUES (?, ?, ?, ?)",
+                           [year_id, year, "draft", datetime.now().isoformat()])
+    taxpayer = store.conn.execute("SELECT * FROM taxpayers WHERE id = ?", [taxpayer_id]).fetchone()
+    if not taxpayer:
+        store.close()
+        raise HTTPException(status_code=404, detail="Taxpayer not found")
+    fs = filing_status or taxpayer[7]
+    from yoraito_tax.models import TaxReturn
+    tax_return = TaxReturn(id=str(uuid.uuid4())[:8], taxpayer_id=taxpayer_id, tax_year_id=year_id, filing_status=fs)
+    store.save_return(tax_return)
+    store.close()
+    return JSONResponse(content={"id": tax_return.id, "year": year, "filing_status": fs, "status": "draft"})
+
+
 @app.post("/api/ingest")
 def ingest_document(file: UploadFile = File(...), taxpayer_id: str = Form(...), year: int = Form(...)):
     import uuid
@@ -157,6 +181,51 @@ def api_bulk_items(batch_id: str):
     items = store.get_bulk_items(batch_id)
     store.close()
     return JSONResponse(content=items)
+
+
+@app.post("/api/export-pdf")
+def api_export_pdf(return_id: str = Form(...)):
+    store = TaxStore()
+    from yoraito_tax.report import generate_1040_pdf
+    import tempfile, os
+    tmp = tempfile.mkdtemp()
+    path = os.path.join(tmp, "return.pdf")
+    try:
+        generate_1040_pdf(store, return_id, path)
+        store.close()
+        from fastapi.responses import FileResponse
+        return FileResponse(path, media_type="application/pdf", filename="tax_return.pdf",
+                           background=__import__("starlette.background", fromlist=["BackgroundTask"]).BackgroundTask(__import__("shutil").rmtree, tmp, ignore_errors=True))
+    except Exception as e:
+        store.close()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/export-evidence")
+def api_export_evidence(return_id: str = Form(...)):
+    store = TaxStore()
+    from yoraito_tax.report import generate_evidence_pack
+    import tempfile, os
+    tmp = tempfile.mkdtemp()
+    path = os.path.join(tmp, "evidence")
+    try:
+        zip_path = generate_evidence_pack(store, return_id, path)
+        store.close()
+        from fastapi.responses import FileResponse
+        return FileResponse(zip_path, media_type="application/zip", filename="evidence.zip",
+                           background=__import__("starlette.background", fromlist=["BackgroundTask"]).BackgroundTask(__import__("shutil").rmtree, tmp, ignore_errors=True))
+    except Exception as e:
+        store.close()
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/report")
+def api_report(return_id: str = Form(...)):
+    store = TaxStore()
+    from yoraito_tax.report import generate_report
+    report = generate_report(store, return_id)
+    store.close()
+    return JSONResponse(content={"report": report})
 
 
 @app.get("/api/health")
