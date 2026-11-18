@@ -1,0 +1,241 @@
+"""DuckDB storage for yoraito-tax."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import duckdb
+
+from yoraito_core.paths import app_dir
+
+
+class TaxStore:
+    """DuckDB-backed storage for tax data."""
+
+    def __init__(self, db_path: str | None = None):
+        if db_path is None:
+            db_path = str(app_dir("tax") / "data.duckdb")
+        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        self.db_path = db_path
+        self.conn = duckdb.connect(db_path)
+        self._ensure_schema()
+
+    def _ensure_schema(self):
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS taxpayers (
+                id VARCHAR PRIMARY KEY, ssn_encrypted VARCHAR NOT NULL,
+                first_name VARCHAR NOT NULL, last_name VARCHAR NOT NULL,
+                address VARCHAR, city VARCHAR, state VARCHAR(2), zip VARCHAR(10),
+                filing_status VARCHAR NOT NULL, created_at TIMESTAMP
+            )
+        """)
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS dependents (
+                id VARCHAR PRIMARY KEY, taxpayer_id VARCHAR NOT NULL,
+                first_name VARCHAR NOT NULL, last_name VARCHAR NOT NULL,
+                ssn_encrypted VARCHAR, relationship VARCHAR,
+                date_of_birth VARCHAR, months_lived INTEGER DEFAULT 12,
+                is_student BOOLEAN DEFAULT false, is_disabled BOOLEAN DEFAULT false
+            )
+        """)
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS tax_years (
+                id VARCHAR PRIMARY KEY, year INTEGER NOT NULL,
+                status VARCHAR DEFAULT 'draft', created_at TIMESTAMP
+            )
+        """)
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS tax_returns (
+                id VARCHAR PRIMARY KEY, taxpayer_id VARCHAR NOT NULL,
+                tax_year_id VARCHAR NOT NULL, filing_status VARCHAR NOT NULL,
+                status VARCHAR DEFAULT 'draft', created_at TIMESTAMP,
+                submitted_at TIMESTAMP, irs_ack_number VARCHAR,
+                pdf_path VARCHAR, evidence_hash VARCHAR
+            )
+        """)
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS documents (
+                id VARCHAR PRIMARY KEY, taxpayer_id VARCHAR NOT NULL,
+                tax_year_id VARCHAR NOT NULL, type VARCHAR NOT NULL,
+                file_path VARCHAR, extracted_data JSON, uploaded_at TIMESTAMP
+            )
+        """)
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS income_items (
+                id VARCHAR PRIMARY KEY, return_id VARCHAR NOT NULL,
+                type VARCHAR NOT NULL, source_doc_id VARCHAR,
+                amount DOUBLE NOT NULL, description VARCHAR, schedule VARCHAR
+            )
+        """)
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS deductions (
+                id VARCHAR PRIMARY KEY, return_id VARCHAR NOT NULL,
+                type VARCHAR NOT NULL, amount DOUBLE NOT NULL,
+                schedule VARCHAR, source_doc_id VARCHAR
+            )
+        """)
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS credits (
+                id VARCHAR PRIMARY KEY, return_id VARCHAR NOT NULL,
+                type VARCHAR NOT NULL, amount DOUBLE NOT NULL,
+                form VARCHAR, source_doc_id VARCHAR
+            )
+        """)
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS calculations (
+                id VARCHAR PRIMARY KEY, return_id VARCHAR NOT NULL,
+                line_number VARCHAR NOT NULL, description VARCHAR NOT NULL,
+                amount DOUBLE NOT NULL, formula VARCHAR, source_refs JSON
+            )
+        """)
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS submissions (
+                id VARCHAR PRIMARY KEY, return_id VARCHAR NOT NULL,
+                type VARCHAR NOT NULL, status VARCHAR DEFAULT 'pending',
+                submitted_at TIMESTAMP, irs_ack VARCHAR, confirmation VARCHAR
+            )
+        """)
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS audit_log (
+                id VARCHAR PRIMARY KEY, return_id VARCHAR NOT NULL,
+                action VARCHAR NOT NULL, actor VARCHAR,
+                timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                details JSON, hash VARCHAR NOT NULL
+            )
+        """)
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS workpapers (
+                id VARCHAR PRIMARY KEY, return_id VARCHAR NOT NULL,
+                doc_id VARCHAR, checklist_item VARCHAR NOT NULL,
+                status VARCHAR DEFAULT 'pending', matched_by VARCHAR,
+                reviewed_at TIMESTAMP, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS leadsheet (
+                id VARCHAR PRIMARY KEY, return_id VARCHAR NOT NULL,
+                line_number VARCHAR NOT NULL, description VARCHAR NOT NULL,
+                amount DOUBLE NOT NULL, source_doc_id VARCHAR,
+                reviewed BOOLEAN DEFAULT false,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+    def save_taxpayer(self, taxpayer):
+        self.conn.execute("""
+            INSERT INTO taxpayers (id, ssn_encrypted, first_name, last_name, address, city, state, zip, filing_status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET
+                ssn_encrypted=?, first_name=?, last_name=?, address=?, city=?, state=?, zip=?, filing_status=?
+        """, [taxpayer.id, taxpayer.ssn_encrypted, taxpayer.first_name, taxpayer.last_name,
+              taxpayer.address, taxpayer.city, taxpayer.state, taxpayer.zip_code, taxpayer.filing_status.value if hasattr(taxpayer.filing_status, 'value') else taxpayer.filing_status, taxpayer.created_at or None,
+              taxpayer.ssn_encrypted, taxpayer.first_name, taxpayer.last_name, taxpayer.address,
+              taxpayer.city, taxpayer.state, taxpayer.zip_code, taxpayer.filing_status.value if hasattr(taxpayer.filing_status, 'value') else taxpayer.filing_status])
+
+    def save_return(self, tax_return):
+        self.conn.execute("""
+            INSERT INTO tax_returns (id, taxpayer_id, tax_year_id, filing_status, status, created_at, submitted_at, irs_ack_number, pdf_path, evidence_hash)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET
+                taxpayer_id=?, tax_year_id=?, filing_status=?, status=?, submitted_at=?, irs_ack_number=?, pdf_path=?, evidence_hash=?
+        """, [tax_return.id, tax_return.taxpayer_id, tax_return.tax_year_id,
+              tax_return.filing_status.value if hasattr(tax_return.filing_status, 'value') else tax_return.filing_status,
+              tax_return.status.value if hasattr(tax_return.status, 'value') else tax_return.status,
+              tax_return.created_at or None, tax_return.submitted_at or None, tax_return.irs_ack_number,
+              tax_return.pdf_path, tax_return.evidence_hash,
+              tax_return.taxpayer_id, tax_return.tax_year_id,
+              tax_return.filing_status.value if hasattr(tax_return.filing_status, 'value') else tax_return.filing_status,
+              tax_return.status.value if hasattr(tax_return.status, 'value') else tax_return.status,
+              tax_return.submitted_at or None, tax_return.irs_ack_number, tax_return.pdf_path, tax_return.evidence_hash])
+
+    def save_income_item(self, item):
+        self.conn.execute("""
+            INSERT INTO income_items (id, return_id, type, source_doc_id, amount, description, schedule)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET
+                return_id=?, type=?, source_doc_id=?, amount=?, description=?, schedule=?
+        """, [item.id, item.return_id, item.type, item.source_doc_id, item.amount, item.description, item.schedule,
+              item.return_id, item.type, item.source_doc_id, item.amount, item.description, item.schedule])
+
+    def save_deduction(self, deduction):
+        self.conn.execute("""
+            INSERT INTO deductions (id, return_id, type, amount, schedule, source_doc_id)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET
+                return_id=?, type=?, amount=?, schedule=?, source_doc_id=?
+        """, [deduction.id, deduction.return_id, deduction.type, deduction.amount, deduction.schedule, deduction.source_doc_id,
+              deduction.return_id, deduction.type, deduction.amount, deduction.schedule, deduction.source_doc_id])
+
+    def save_credit(self, credit):
+        self.conn.execute("""
+            INSERT INTO credits (id, return_id, type, amount, form, source_doc_id)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET
+                return_id=?, type=?, amount=?, form=?, source_doc_id=?
+        """, [credit.id, credit.return_id, credit.type, credit.amount, credit.form, credit.source_doc_id,
+              credit.return_id, credit.type, credit.amount, credit.form, credit.source_doc_id])
+
+    def save_calculation(self, calc):
+        self.conn.execute("""
+            INSERT INTO calculations (id, return_id, line_number, description, amount, formula, source_refs)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET
+                return_id=?, line_number=?, description=?, amount=?, formula=?, source_refs=?
+        """, [calc.id, calc.return_id, calc.line_number, calc.description, calc.amount, calc.formula,
+              __import__("json").dumps(calc.source_refs),
+              calc.return_id, calc.line_number, calc.description, calc.amount, calc.formula,
+              __import__("json").dumps(calc.source_refs)])
+
+    def save_document(self, doc):
+        self.conn.execute("""
+            INSERT INTO documents (id, taxpayer_id, tax_year_id, type, file_path, extracted_data, uploaded_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET
+                taxpayer_id=?, tax_year_id=?, type=?, file_path=?, extracted_data=?, uploaded_at=?
+        """, [doc.id, doc.taxpayer_id, doc.tax_year_id, doc.type.value if hasattr(doc.type, 'value') else doc.type,
+              doc.file_path, __import__("json").dumps(doc.extracted_data), doc.uploaded_at or None,
+              doc.taxpayer_id, doc.tax_year_id, doc.type.value if hasattr(doc.type, 'value') else doc.type,
+              doc.file_path, __import__("json").dumps(doc.extracted_data), doc.uploaded_at or None])
+
+    def get_taxpayers(self):
+        rows = self.conn.execute("SELECT * FROM taxpayers").fetchall()
+        cols = [d[0] for d in self.conn.description]
+        return [dict(zip(cols, r)) for r in rows]
+
+    def get_returns(self, taxpayer_id: str = None):
+        if taxpayer_id:
+            rows = self.conn.execute("SELECT * FROM tax_returns WHERE taxpayer_id = ?", [taxpayer_id]).fetchall()
+        else:
+            rows = self.conn.execute("SELECT * FROM tax_returns").fetchall()
+        cols = [d[0] for d in self.conn.description]
+        return [dict(zip(cols, r)) for r in rows]
+
+    def get_income_items(self, return_id: str):
+        rows = self.conn.execute("SELECT * FROM income_items WHERE return_id = ?", [return_id]).fetchall()
+        cols = [d[0] for d in self.conn.description]
+        return [dict(zip(cols, r)) for r in rows]
+
+    def get_deductions(self, return_id: str):
+        rows = self.conn.execute("SELECT * FROM deductions WHERE return_id = ?", [return_id]).fetchall()
+        cols = [d[0] for d in self.conn.description]
+        return [dict(zip(cols, r)) for r in rows]
+
+    def get_credits(self, return_id: str):
+        rows = self.conn.execute("SELECT * FROM credits WHERE return_id = ?", [return_id]).fetchall()
+        cols = [d[0] for d in self.conn.description]
+        return [dict(zip(cols, r)) for r in rows]
+
+    def get_calculations(self, return_id: str):
+        rows = self.conn.execute("SELECT * FROM calculations WHERE return_id = ?", [return_id]).fetchall()
+        cols = [d[0] for d in self.conn.description]
+        return [dict(zip(cols, r)) for r in rows]
+
+    def close(self):
+        self.conn.close()
+
+    def query(self, sql: str):
+        rows = self.conn.execute(sql).fetchall()
+        cols = [d[0] for d in self.conn.description]
+        return [dict(zip(cols, r)) for r in rows]

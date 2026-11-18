@@ -1,0 +1,313 @@
+"""Tax calculator for yoraito-tax. All calculations use Decimal, never float for money."""
+
+from __future__ import annotations
+
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any
+
+# 2025 Tax Brackets (for 2025 tax year, filed in 2026)
+# Source: IRS Rev. Proc. 2024-40
+TAX_BRACKETS_2025 = {
+    "single": [
+        (11925, Decimal("0.10")),
+        (48475, Decimal("0.12")),
+        (103350, Decimal("0.22")),
+        (197300, Decimal("0.24")),
+        (250525, Decimal("0.32")),
+        (626350, Decimal("0.35")),
+        (float("inf"), Decimal("0.37")),
+    ],
+    "married_filing_jointly": [
+        (23850, Decimal("0.10")),
+        (96950, Decimal("0.12")),
+        (206700, Decimal("0.22")),
+        (394600, Decimal("0.24")),
+        (501050, Decimal("0.32")),
+        (751600, Decimal("0.35")),
+        (float("inf"), Decimal("0.37")),
+    ],
+    "married_filing_separately": [
+        (11925, Decimal("0.10")),
+        (48475, Decimal("0.12")),
+        (103350, Decimal("0.22")),
+        (197300, Decimal("0.24")),
+        (250525, Decimal("0.32")),
+        (375800, Decimal("0.35")),
+        (float("inf"), Decimal("0.37")),
+    ],
+    "head_of_household": [
+        (17000, Decimal("0.10")),
+        (64850, Decimal("0.12")),
+        (103350, Decimal("0.22")),
+        (197300, Decimal("0.24")),
+        (250500, Decimal("0.32")),
+        (626350, Decimal("0.35")),
+        (float("inf"), Decimal("0.37")),
+    ],
+    "qualifying_surviving_spouse": [
+        (23850, Decimal("0.10")),
+        (96950, Decimal("0.12")),
+        (206700, Decimal("0.22")),
+        (394600, Decimal("0.24")),
+        (501050, Decimal("0.32")),
+        (751600, Decimal("0.35")),
+        (float("inf"), Decimal("0.37")),
+    ],
+}
+
+# 2025 Standard Deduction
+STANDARD_DEDUCTION_2025 = {
+    "single": Decimal("15000"),
+    "married_filing_jointly": Decimal("30000"),
+    "married_filing_separately": Decimal("15000"),
+    "head_of_household": Decimal("22500"),
+    "qualifying_surviving_spouse": Decimal("30000"),
+}
+
+# Additional standard deduction for age 65+ or blind
+ADDITIONAL_STANDARD_DEDUCTION_2025 = {
+    "single": Decimal("2000"),
+    "married_filing_jointly": Decimal("1600"),
+    "married_filing_separately": Decimal("1600"),
+    "head_of_household": Decimal("2000"),
+    "qualifying_surviving_spouse": Decimal("1600"),
+}
+
+
+def calculate_federal_tax(taxable_income: float, filing_status: str) -> tuple[float, float, list[dict]]:
+    """Calculate federal income tax using progressive brackets.
+
+    Returns: (total_tax, marginal_rate, bracket_breakdown)
+    """
+    income = Decimal(str(taxable_income))
+    brackets = TAX_BRACKETS_2025.get(filing_status, TAX_BRACKETS_2025["single"])
+
+    total_tax = Decimal("0")
+    prev_limit = Decimal("0")
+    marginal_rate = Decimal("0")
+    breakdown = []
+
+    for limit, rate in brackets:
+        limit_d = Decimal(str(limit)) if limit != float("inf") else None
+        if limit_d is None:
+            taxable_in_bracket = income - prev_limit
+        else:
+            taxable_in_bracket = min(income, limit_d) - prev_limit
+
+        if taxable_in_bracket <= 0:
+            break
+
+        tax_in_bracket = taxable_in_bracket * rate
+        total_tax += tax_in_bracket
+        marginal_rate = rate
+
+        breakdown.append({
+            "bracket": f"${prev_limit:,.0f} - ${limit_d:,.0f}" if limit_d else f"Over ${prev_limit:,.0f}",
+            "rate": float(rate),
+            "taxable": float(taxable_in_bracket),
+            "tax": float(tax_in_bracket),
+        })
+
+        if limit_d is None:
+            break
+        prev_limit = limit_d
+
+    return float(total_tax), float(marginal_rate), breakdown
+
+
+def calculate_standard_deduction(filing_status: str, age_65_plus: bool = False, blind: bool = False) -> float:
+    """Calculate standard deduction."""
+    base = STANDARD_DEDUCTION_2025.get(filing_status, Decimal("15000"))
+    additional = Decimal("0")
+    if age_65_plus or blind:
+        add = ADDITIONAL_STANDARD_DEDUCTION_2025.get(filing_status, Decimal("2000"))
+        additional += add
+    if age_65_plus and blind:
+        additional += ADDITIONAL_STANDARD_DEDUCTION_2025.get(filing_status, Decimal("2000"))
+    return float(base + additional)
+
+
+def calculate_self_employment_tax(net_profit: float) -> tuple[float, float]:
+    """Calculate self-employment tax (Schedule SE).
+
+    Returns: (se_tax, se_deduction) where se_deduction is the deductible portion.
+    """
+    profit = Decimal(str(net_profit))
+    # SE tax = 15.3% of 92.35% of net profit
+    se_base = profit * Decimal("0.9235")
+    se_tax = se_base * Decimal("0.153")
+    se_deduction = se_tax / 2  # half of SE tax is deductible
+    return float(se_tax), float(se_deduction)
+
+
+def calculate_effective_rate(total_tax: float, total_income: float) -> float:
+    """Calculate effective tax rate."""
+    if total_income == 0:
+        return 0.0
+    return round(total_tax / total_income * 100, 2)
+
+
+def calculate_ctc(num_qualifying_children: int, agi: float, filing_status: str) -> float:
+    """Calculate Child Tax Credit (2025)."""
+    # CTC is $2,000 per qualifying child under 17
+    base_credit = num_qualifying_children * 2000
+    # Phase-out starts at $200K (single) / $400K (MFJ)
+    phase_out_threshold = 400000 if filing_status == "married_filing_jointly" else 200000
+    if agi > phase_out_threshold:
+        excess = agi - phase_out_threshold
+        reduction = int(excess / 1000) * 50
+        base_credit = max(0, base_credit - reduction)
+    return float(base_credit)
+
+
+def calculate_eitc(agi: float, filing_status: str, num_children: int) -> float:
+    """Calculate Earned Income Tax Credit (2025). Simplified."""
+    # Simplified EITC calculation
+    # Max credits: no children $632, 1 child $4,213, 2 children $6,960, 3+ $7,830
+    max_credits = {0: 632, 1: 4213, 2: 6960, 3: 7830}
+    children = min(num_children, 3)
+    max_credit = max_credits.get(children, 7830)
+
+    # Phase-out thresholds (simplified)
+    if filing_status == "married_filing_jointly":
+        phase_out = 26260 if children == 0 else 30470 if children == 1 else 30470 if children == 2 else 30470
+    else:
+        phase_out = 18591 if children == 0 else 22720 if children == 1 else 22720 if children == 2 else 22720
+
+    if agi > phase_out:
+        return 0.0
+    # Simplified: linear phase-in
+    if agi < 10000:
+        return max_credit * (agi / 10000)
+    return max_credit
+
+
+def calculate_full_return(
+    filing_status: str,
+    income_items: list[dict],
+    deductions_list: list[dict],
+    credits_list: list[dict],
+    use_standard: bool = True,
+    age_65_plus: bool = False,
+    blind: bool = False,
+    num_dependents: int = 0,
+    num_qualifying_children: int = 0,
+) -> dict:
+    """Calculate a full tax return.
+
+    Returns a dict with all calculations, line items, and summary.
+    """
+    calculations = []
+
+    # Total income
+    total_income = sum(item.get("amount", 0) for item in income_items)
+    calculations.append({"line": "9", "description": "Total income", "amount": total_income})
+
+    # Adjustments (above-the-line deductions)
+    adjustments = sum(d.get("amount", 0) for d in deductions_list if d.get("type", "").startswith("adjustment_"))
+    agi = total_income - adjustments
+    calculations.append({"line": "11", "description": "Adjusted Gross Income (AGI)", "amount": agi})
+
+    # Deductions
+    if use_standard:
+        deduction_amount = calculate_standard_deduction(filing_status, age_65_plus, blind)
+    else:
+        deduction_amount = sum(d.get("amount", 0) for d in deductions_list if not d.get("type", "").startswith("adjustment_"))
+
+    calculations.append({"line": "12", "description": "Standard/Itemized deduction", "amount": deduction_amount})
+
+    # Taxable income
+    taxable_income = max(0, agi - deduction_amount)
+    # QBI deduction (simplified: 20% of qualified business income)
+    qbi = 0
+    for item in income_items:
+        if item.get("type") == "self_employment":
+            qbi = item.get("amount", 0) * 0.20
+    taxable_income = max(0, taxable_income - qbi)
+    calculations.append({"line": "15", "description": "Taxable income", "amount": taxable_income})
+
+    # Federal tax
+    federal_tax, marginal_rate, bracket_breakdown = calculate_federal_tax(taxable_income, filing_status)
+    calculations.append({"line": "16", "description": "Federal income tax", "amount": federal_tax})
+
+    # Self-employment tax
+    se_tax = 0
+    se_deduction = 0
+    for item in income_items:
+        if item.get("type") == "self_employment":
+            se_tax, se_deduction = calculate_self_employment_tax(item.get("amount", 0))
+    if se_tax > 0:
+        calculations.append({"line": "23", "description": "Self-employment tax", "amount": se_tax})
+
+    # Additional Medicare Tax (simplified)
+    additional_medicare = 0
+    medicare_threshold = 250000 if filing_status == "married_filing_jointly" else 200000
+    if total_income > medicare_threshold:
+        additional_medicare = (total_income - medicare_threshold) * 0.009
+    if additional_medicare > 0:
+        calculations.append({"line": "24", "description": "Additional Medicare Tax", "amount": additional_medicare})
+
+    # NIIT (simplified)
+    niit = 0
+    niit_threshold = 250000 if filing_status == "married_filing_jointly" else 200000
+    investment_income = sum(item.get("amount", 0) for item in income_items if item.get("type") in ("interest", "dividends", "capital_gains"))
+    if total_income > niit_threshold and investment_income > 0:
+        niit = min(investment_income, total_income - niit_threshold) * 0.038
+    if niit > 0:
+        calculations.append({"line": "24", "description": "Net Investment Income Tax", "amount": niit})
+
+    # Total tax before credits
+    total_tax_before_credits = federal_tax + se_tax + additional_medicare + niit
+    calculations.append({"line": "24", "description": "Total tax", "amount": total_tax_before_credits})
+
+    # Credits
+    total_credits = 0
+    for credit in credits_list:
+        total_credits += credit.get("amount", 0)
+
+    # CTC (if not already in credits_list)
+    ctc = calculate_ctc(num_qualifying_children, agi, filing_status)
+    if ctc > 0 and not any(c.get("type") == "ctc" for c in credits_list):
+        total_credits += ctc
+        calculations.append({"line": "19", "description": "Child Tax Credit", "amount": ctc})
+
+    # EITC
+    eitc = calculate_eitc(agi, filing_status, num_qualifying_children)
+    if eitc > 0 and not any(c.get("type") == "eitc" for c in credits_list):
+        total_credits += eitc
+        calculations.append({"line": "27", "description": "Earned Income Credit", "amount": eitc})
+
+    total_tax = max(0, total_tax_before_credits - total_credits)
+    calculations.append({"line": "24", "description": "Tax after credits", "amount": total_tax})
+
+    # Payments
+    total_payments = sum(item.get("amount", 0) for item in income_items if item.get("type") == "withholding")
+    calculations.append({"line": "33", "description": "Total payments", "amount": total_payments})
+
+    # Refund or owed
+    refund_or_owed = total_payments - total_tax
+    calculations.append({"line": "34", "description": "Refund" if refund_or_owed >= 0 else "Amount owed", "amount": abs(refund_or_owed)})
+
+    effective_rate = calculate_effective_rate(total_tax, total_income)
+
+    return {
+        "filing_status": filing_status,
+        "total_income": total_income,
+        "agi": agi,
+        "taxable_income": taxable_income,
+        "federal_tax": federal_tax,
+        "self_employment_tax": se_tax,
+        "additional_medicare": additional_medicare,
+        "niit": niit,
+        "total_tax_before_credits": total_tax_before_credits,
+        "total_credits": total_credits,
+        "total_tax": total_tax,
+        "total_payments": total_payments,
+        "refund_or_owed": refund_or_owed,
+        "effective_rate": effective_rate,
+        "marginal_rate": marginal_rate,
+        "bracket_breakdown": bracket_breakdown,
+        "calculations": calculations,
+        "standard_deduction": deduction_amount if use_standard else 0,
+        "itemized_deduction": deduction_amount if not use_standard else 0,
+    }

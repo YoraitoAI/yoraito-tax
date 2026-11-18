@@ -1,0 +1,147 @@
+"""FastAPI web application for yoraito-tax."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+from fastapi import FastAPI, Form, HTTPException, UploadFile, File
+from fastapi.responses import HTMLResponse, JSONResponse
+
+from yoraito_tax.storage import TaxStore
+from yoraito_tax.models import Taxpayer, FilingStatus, TaxReturn, ReturnStatus
+from yoraito_tax.calculator import calculate_full_return
+from yoraito_tax.parser import parse_pdf, detect_document_type
+from yoraito_tax.ai import suggest_deductions, check_compliance, explain_concept
+from yoraito_tax.ai import suggest_deductions, check_compliance, explain_concept
+
+DEFAULT_PORT = 17845
+
+app = FastAPI(title="yoraito-tax", description="US individual tax preparation (Form 1040)", version="0.1.0")
+
+static_dir = Path(__file__).parent / "static"
+if static_dir.exists():
+    from fastapi.staticfiles import StaticFiles
+    app.mount("/static", StaticFiles(directory=str(static_dir), html=True), name="static")
+
+
+@app.get("/", response_class=HTMLResponse)
+def index():
+    index_path = static_dir / "index.html"
+    if index_path.exists():
+        return HTMLResponse(content=index_path.read_text(encoding="utf-8"))
+    return HTMLResponse(content="<h1>yoraito-tax</h1><p>Frontend not found.</p>")
+
+
+@app.post("/api/taxpayer")
+def create_taxpayer(first_name: str = Form(...), last_name: str = Form(...),
+                    filing_status: str = Form("single"), ssn: str = Form(""),
+                    address: str = Form(""), city: str = Form(""), state: str = Form(""), zip_code: str = Form("")):
+    import uuid
+    from datetime import datetime
+    store = TaxStore()
+    taxpayer = Taxpayer(id=str(uuid.uuid4())[:8], first_name=first_name, last_name=last_name,
+                        ssn_encrypted=ssn, address=address, city=city, state=state, zip_code=zip_code,
+                        filing_status=filing_status, created_at=datetime.now().isoformat())
+    store.save_taxpayer(taxpayer)
+    store.close()
+    return JSONResponse(content={"id": taxpayer.id, "name": f"{first_name} {last_name}"})
+
+
+@app.post("/api/ingest")
+def ingest_document(file: UploadFile = File(...), taxpayer_id: str = Form(...), year: int = Form(...)):
+    import uuid
+    from datetime import datetime
+    store = TaxStore()
+    doc_type, data = parse_pdf(file.filename or "doc.pdf")
+    # For now, just read the file content
+    content = file.file.read()
+    tmp_path = Path("/tmp") / (file.filename or "doc.pdf")
+    tmp_path.write_bytes(content)
+    doc_type, data = parse_pdf(str(tmp_path))
+
+    years = store.conn.execute("SELECT id FROM tax_years WHERE year = ?", [year]).fetchone()
+    if years:
+        year_id = years[0]
+    else:
+        year_id = str(uuid.uuid4())[:8]
+        store.conn.execute("INSERT INTO tax_years (id, year, status, created_at) VALUES (?, ?, ?, ?)",
+                           [year_id, year, "draft", datetime.now().isoformat()])
+
+    from yoraito_tax.models import Document, DocumentType
+    doc = Document(id=str(uuid.uuid4())[:8], taxpayer_id=taxpayer_id, tax_year_id=year_id,
+                   type=DocumentType(data.get("_document_type", "other")), file_path=str(tmp_path),
+                   extracted_data=data, uploaded_at=datetime.now().isoformat())
+    store.save_document(doc)
+    store.close()
+    return JSONResponse(content={"doc_id": doc.id, "type": doc.type.value, "extracted": data})
+
+
+@app.post("/api/calculate")
+def calculate(return_id: str = Form(...)):
+    store = TaxStore()
+    ret = store.conn.execute("SELECT * FROM tax_returns WHERE id = ?", [return_id]).fetchone()
+    if not ret:
+        store.close()
+        raise HTTPException(status_code=404, detail="Return not found")
+    ret_cols = [d[0] for d in store.conn.description]
+    ret_data = dict(zip(ret_cols, ret))
+    income_items = store.get_income_items(return_id)
+    deductions = store.get_deductions(return_id)
+    credits = store.get_credits(return_id)
+    store.close()
+
+    from yoraito_tax.calculator import calculate_full_return
+    result = calculate_full_return(
+        filing_status=ret_data["filing_status"],
+        income_items=income_items,
+        deductions_list=deductions,
+        credits_list=credits,
+        use_standard=True,
+    )
+    return JSONResponse(content=result)
+
+
+@app.post("/api/suggest-deductions")
+def api_suggest_deductions(return_id: str = Form(...)):
+    store = TaxStore()
+    income_items = store.get_income_items(return_id)
+    deductions = store.get_deductions(return_id)
+    store.close()
+    suggestions = suggest_deductions(income_items, deductions)
+    return JSONResponse(content={"suggestions": suggestions})
+
+
+@app.post("/api/check-compliance")
+def api_check_compliance(return_id: str = Form(...)):
+    store = TaxStore()
+    income_items = store.get_income_items(return_id)
+    deductions = store.get_deductions(return_id)
+    credits = store.get_credits(return_id)
+    store.close()
+    data = {"income_items": income_items, "deductions": deductions, "credits": credits}
+    issues = check_compliance(data)
+    return JSONResponse(content={"issues": issues})
+
+
+@app.post("/api/explain")
+def api_explain(concept: str = Form(...)):
+    explanation = explain_concept(concept)
+    return JSONResponse(content={"explanation": explanation})
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "port": int(os.environ.get("YORAITO_PORT", DEFAULT_PORT))}
+
+
+def main():
+    import uvicorn
+    port = int(os.environ.get("YORAITO_PORT", DEFAULT_PORT))
+    print(f"Starting yoraito-tax web app on http://localhost:{port}")
+    uvicorn.run(app, host="127.0.0.1", port=port)
+
+
+if __name__ == "__main__":
+    main()

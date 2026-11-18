@@ -1,0 +1,276 @@
+"""CLI for yoraito-tax."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from .models import Taxpayer, FilingStatus, TaxReturn, ReturnStatus, TaxYear
+from .storage import TaxStore
+from .calculator import calculate_full_return
+from .parser import parse_pdf, parse_csv, detect_document_type
+
+
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+
+    parser = argparse.ArgumentParser(prog="yoraito-tax", description="US individual tax preparation (Form 1040)")
+    sub = parser.add_subparsers(dest="cmd")
+
+    # taxpayer
+    tp = sub.add_parser("taxpayer", help="Manage taxpayers")
+    tp_sub = tp.add_subparsers(dest="action")
+    tp_create = tp_sub.add_parser("create", help="Create taxpayer")
+    tp_create.add_argument("first_name")
+    tp_create.add_argument("last_name")
+    tp_create.add_argument("--ssn", default="")
+    tp_create.add_argument("--address", default="")
+    tp_create.add_argument("--city", default="")
+    tp_create.add_argument("--state", default="")
+    tp_create.add_argument("--zip", default="")
+    tp_create.add_argument("--filing-status", default="single", choices=["single", "married_filing_jointly", "married_filing_separately", "head_of_household", "qualifying_surviving_spouse"])
+
+    # return
+    ret = sub.add_parser("return", help="Manage tax returns")
+    ret_sub = ret.add_subparsers(dest="action")
+    ret_create = ret_sub.add_parser("create", help="Create tax return")
+    ret_create.add_argument("taxpayer_id")
+    ret_create.add_argument("year", type=int)
+    ret_create.add_argument("--filing-status", default=None)
+
+    # ingest
+    ing = sub.add_parser("ingest", help="Ingest a tax document (PDF/CSV)")
+    ing.add_argument("file", help="PDF or CSV file")
+    ing.add_argument("--taxpayer-id", required=True)
+    ing.add_argument("--year", type=int, required=True)
+
+    # calculate
+    calc = sub.add_parser("calculate", help="Calculate tax return")
+    calc.add_argument("return_id")
+
+    # report
+    rep = sub.add_parser("report", help="Generate tax report")
+    rep.add_argument("return_id")
+    rep.add_argument("--out", default=None)
+
+    # web
+    web = sub.add_parser("web", help="Start web app")
+    web.add_argument("--port", default="17845")
+
+    # mcp
+    mcp = sub.add_parser("mcp", help="Start MCP server")
+
+    args = parser.parse_args(argv)
+
+    import uuid
+    from datetime import datetime
+
+    def gen_id():
+        return str(uuid.uuid4())[:8]
+
+    if args.cmd == "taxpayer" and args.action == "create":
+        store = TaxStore()
+        taxpayer = Taxpayer(
+            id=gen_id(), first_name=args.first_name, last_name=args.last_name,
+            ssn_encrypted=args.ssn, address=args.address, city=args.city,
+            state=args.state, zip_code=args.zip, filing_status=args.filing_status,
+            created_at=datetime.now().isoformat(),
+        )
+        store.save_taxpayer(taxpayer)
+        store.close()
+        print(f"Created taxpayer: {taxpayer.first_name} {taxpayer.last_name} (id: {taxpayer.id})")
+
+    elif args.cmd == "return" and args.action == "create":
+        store = TaxStore()
+        # Find or create tax year
+        years = store.conn.execute("SELECT id FROM tax_years WHERE year = ?", [args.year]).fetchone()
+        if years:
+            year_id = years[0]
+        else:
+            year_id = gen_id()
+            store.conn.execute("INSERT INTO tax_years (id, year, status, created_at) VALUES (?, ?, ?, ?)",
+                               [year_id, args.year, "draft", datetime.now().isoformat()])
+        taxpayer = store.conn.execute("SELECT * FROM taxpayers WHERE id = ?", [args.taxpayer_id]).fetchone()
+        if not taxpayer:
+            print("Taxpayer not found.")
+            store.close()
+            return
+        filing_status = args.filing_status or taxpayer[7]  # default from taxpayer
+        tax_return = TaxReturn(
+            id=gen_id(), taxpayer_id=args.taxpayer_id, tax_year_id=year_id,
+            filing_status=filing_status, status="draft", created_at=datetime.now().isoformat(),
+        )
+        store.save_return(tax_return)
+        store.close()
+        print(f"Created return: {tax_return.id} for year {args.year} (status: draft)")
+
+    elif args.cmd == "ingest":
+        store = TaxStore()
+        doc_type, data = parse_pdf(args.file)
+        # Find taxpayer and tax year
+        taxpayer = store.conn.execute("SELECT * FROM taxpayers WHERE id = ?", [args.taxpayer_id]).fetchone()
+        if not taxpayer:
+            print("Taxpayer not found.")
+            store.close()
+            return
+        years = store.conn.execute("SELECT id FROM tax_years WHERE year = ?", [args.year]).fetchone()
+        if not years:
+            year_id = gen_id()
+            store.conn.execute("INSERT INTO tax_years (id, year, status, created_at) VALUES (?, ?, ?, ?)",
+                               [year_id, args.year, "draft", datetime.now().isoformat()])
+        else:
+            year_id = years[0]
+
+        from .models import Document, DocumentType
+        doc = Document(
+            id=gen_id(), taxpayer_id=args.taxpayer_id, tax_year_id=year_id,
+            type=DocumentType(data.get("_document_type", "other")), file_path=args.file,
+            extracted_data=data, uploaded_at=datetime.now().isoformat(),
+        )
+        store.save_document(doc)
+
+        # Create income items from extracted data
+        if "wages" in data:
+            from .models import IncomeItem
+            item = IncomeItem(id=gen_id(), return_id="", type="wages", source_doc_id=doc.id,
+                              amount=data["wages"], description=f"Wages from {data.get('employer', 'employer')}")
+            # Find or create return
+            returns = store.conn.execute("SELECT id FROM tax_returns WHERE taxpayer_id = ? AND tax_year_id = ?",
+                                         [args.taxpayer_id, year_id]).fetchone()
+            if returns:
+                item.return_id = returns[0]
+                store.save_income_item(item)
+
+        store.close()
+        print(f"Ingested document: {doc.type.value} (id: {doc.id})")
+        print(f"Extracted data: {json.dumps(data, indent=2)[:500]}")
+
+    elif args.cmd == "calculate":
+        store = TaxStore()
+        # Get return
+        ret = store.conn.execute("SELECT * FROM tax_returns WHERE id = ?", [args.return_id]).fetchone()
+        if not ret:
+            print("Return not found.")
+            store.close()
+            return
+        ret_cols = [d[0] for d in store.conn.description]
+        ret_data = dict(zip(ret_cols, ret))
+        taxpayer = store.conn.execute("SELECT * FROM taxpayers WHERE id = ?", [ret_data["taxpayer_id"]]).fetchone()
+        tp_cols = [d[0] for d in store.conn.description]
+        tp_data = dict(zip(tp_cols, taxpayer))
+
+        income_items = store.get_income_items(args.return_id)
+        deductions = store.get_deductions(args.return_id)
+        credits = store.get_credits(args.return_id)
+
+        result = calculate_full_return(
+            filing_status=ret_data["filing_status"],
+            income_items=income_items,
+            deductions_list=deductions,
+            credits_list=credits,
+            use_standard=True,
+        )
+
+        # Save calculations
+        for calc in result["calculations"]:
+            from .models import Calculation
+            c = Calculation(id=gen_id(), return_id=args.return_id, line_number=calc["line"],
+                            description=calc["description"], amount=calc["amount"])
+            store.save_calculation(c)
+
+        store.close()
+
+        print(f"\nTax Calculation Results:")
+        print(f"  Filing Status: {result['filing_status']}")
+        print(f"  Total Income: ${result['total_income']:,.2f}")
+        print(f"  AGI: ${result['agi']:,.2f}")
+        print(f"  Taxable Income: ${result['taxable_income']:,.2f}")
+        print(f"  Federal Tax: ${result['federal_tax']:,.2f}")
+        if result['self_employment_tax'] > 0:
+            print(f"  Self-Employment Tax: ${result['self_employment_tax']:,.2f}")
+        if result['additional_medicare'] > 0:
+            print(f"  Additional Medicare Tax: ${result['additional_medicare']:,.2f}")
+        if result['niit'] > 0:
+            print(f"  NIIT: ${result['niit']:,.2f}")
+        print(f"  Total Tax: ${result['total_tax']:,.2f}")
+        print(f"  Total Credits: ${result['total_credits']:,.2f}")
+        print(f"  Total Payments: ${result['total_payments']:,.2f}")
+        print(f"  {'Refund' if result['refund_or_owed'] >= 0 else 'Amount Owed'}: ${abs(result['refund_or_owed']):,.2f}")
+        print(f"  Effective Rate: {result['effective_rate']}%")
+        print(f"  Marginal Rate: {result['marginal_rate'] * 100:.0f}%")
+
+    elif args.cmd == "report":
+        store = TaxStore()
+        # Get return info
+        ret = store.conn.execute("SELECT * FROM tax_returns WHERE id = ?", [args.return_id]).fetchone()
+        if not ret:
+            print("Return not found.")
+            store.close()
+            return
+        ret_cols = [d[0] for d in store.conn.description]
+        ret_data = dict(zip(ret_cols, ret))
+        taxpayer = store.conn.execute("SELECT * FROM taxpayers WHERE id = ?", [ret_data["taxpayer_id"]]).fetchone()
+        tp_cols = [d[0] for d in store.conn.description]
+        tp_data = dict(zip(tp_cols, taxpayer))
+        income_items = store.get_income_items(args.return_id)
+        deductions = store.get_deductions(args.return_id)
+        credits = store.get_credits(args.return_id)
+        calculations = store.get_calculations(args.return_id)
+        store.close()
+
+        lines = []
+        lines.append("=" * 60)
+        lines.append("TAX RETURN REPORT")
+        lines.append("=" * 60)
+        lines.append(f"Taxpayer: {tp_data['first_name']} {tp_data['last_name']}")
+        lines.append(f"Filing Status: {ret_data['filing_status']}")
+        lines.append(f"Status: {ret_data['status']}")
+        lines.append("")
+        lines.append("INCOME ITEMS")
+        lines.append("-" * 40)
+        for item in income_items:
+            lines.append(f"  {item['type']}: ${item['amount']:,.2f} - {item['description']}")
+        lines.append("")
+        lines.append("DEDUCTIONS")
+        lines.append("-" * 40)
+        for d in deductions:
+            lines.append(f"  {d['type']}: ${d['amount']:,.2f}")
+        lines.append("")
+        lines.append("CREDITS")
+        lines.append("-" * 40)
+        for c in credits:
+            lines.append(f"  {c['type']}: ${c['amount']:,.2f}")
+        lines.append("")
+        lines.append("CALCULATIONS")
+        lines.append("-" * 40)
+        for c in calculations:
+            lines.append(f"  Line {c['line_number']}: {c['description']} = ${c['amount']:,.2f}")
+        lines.append("")
+        lines.append("=" * 60)
+
+        report = "\n".join(lines)
+        if args.out:
+            Path(args.out).write_text(report, encoding="utf-8")
+            print(f"Report written to {args.out}")
+        else:
+            print(report)
+
+    elif args.cmd == "web":
+        import os
+        os.environ["YORAITO_PORT"] = args.port
+        from yoraito_tax.web.app import main as web_main
+        web_main()
+
+    elif args.cmd == "mcp":
+        from yoraito_tax.mcp_server import main as mcp_main
+        mcp_main()
+
+    else:
+        parser.print_help()
+
+
+if __name__ == "__main__":
+    main()

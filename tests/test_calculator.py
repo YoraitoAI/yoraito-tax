@@ -1,0 +1,75 @@
+"""Tests for yoraito-tax calculator."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "src")
+
+from yoraito_tax.calculator import (
+    calculate_federal_tax, calculate_standard_deduction,
+    calculate_self_employment_tax, calculate_ctc, calculate_eitc,
+    calculate_full_return, calculate_effective_rate,
+)
+
+
+def test_federal_tax_single():
+    tax, rate, breakdown = calculate_federal_tax(50000, "single")
+    assert tax > 0
+    assert rate == 0.22
+    assert len(breakdown) >= 3
+
+
+def test_federal_tax_zero():
+    tax, rate, breakdown = calculate_federal_tax(0, "single")
+    assert tax == 0
+
+
+def test_standard_deduction_single():
+    assert calculate_standard_deduction("single") == 15000
+
+
+def test_standard_deduction_mfj():
+    assert calculate_standard_deduction("married_filing_jointly") == 30000
+
+
+def test_standard_deduction_age_65():
+    assert calculate_standard_deduction("single", age_65_plus=True) == 17000
+
+
+def test_self_employment_tax():
+    se_tax, se_ded = calculate_self_employment_tax(50000)
+    assert se_tax > 0
+    assert se_ded == se_tax / 2
+
+
+def test_ctc():
+    assert calculate_ctc(2, 100000, "single") == 4000
+    assert calculate_ctc(1, 250000, "single") == 0  # 1 child, $250K AGI → fully phased out
+    assert calculate_ctc(1, 300000, "single") == 0  # 1 child, $300K AGI → fully phased out
+
+
+def test_eitc():
+    assert calculate_eitc(15000, "single", 1) > 0
+    assert calculate_eitc(100000, "single", 1) == 0  # above phase-out
+
+
+def test_full_return_simple():
+    income_items = [{"type": "wages", "amount": 75000}]
+    result = calculate_full_return("single", income_items, [], [], use_standard=True)
+    assert result["total_income"] == 75000
+    assert result["agi"] == 75000
+    assert result["taxable_income"] == 60000  # 75000 - 15000
+    assert result["federal_tax"] > 0
+    assert result["refund_or_owed"] < 0  # owes money (no withholding)
+
+
+def test_full_return_with_withholding():
+    income_items = [{"type": "wages", "amount": 75000}, {"type": "withholding", "amount": 12000}]
+    result = calculate_full_return("single", income_items, [], [], use_standard=True)
+    assert result["total_payments"] == 12000
+    assert result["refund_or_owed"] > 0  # refund
+
+
+def test_effective_rate():
+    assert calculate_effective_rate(8500, 75000) == 11.33
+    assert calculate_effective_rate(0, 0) == 0.0

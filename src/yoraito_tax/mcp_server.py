@@ -1,0 +1,189 @@
+"""MCP server for yoraito-tax."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from pathlib import Path
+from typing import Any
+
+from mcp.server.mcpserver import MCPServer
+
+from yoraito_tax.storage import TaxStore
+from yoraito_tax.models import Taxpayer, FilingStatus, TaxReturn, ReturnStatus, Document, DocumentType, IncomeItem, Deduction, TaxCredit
+from yoraito_tax.calculator import calculate_full_return
+from yoraito_tax.parser import parse_pdf, detect_document_type
+from yoraito_tax.ai import suggest_deductions, check_compliance, explain_concept, check_missing_documents, suggest_filing_status
+
+mcp = MCPServer("yoraito-tax")
+
+
+@mcp.tool()
+def tax_create_taxpayer(first_name: str, last_name: str, filing_status: str = "single", ssn: str = "",
+                        address: str = "", city: str = "", state: str = "", zip_code: str = "") -> str:
+    """Create a new taxpayer."""
+    store = TaxStore()
+    taxpayer = Taxpayer(id=str(uuid.uuid4())[:8], first_name=first_name, last_name=last_name,
+                        ssn_encrypted=ssn, address=address, city=city, state=state, zip_code=zip_code,
+                        filing_status=filing_status)
+    store.save_taxpayer(taxpayer)
+    store.close()
+    return json.dumps({"id": taxpayer.id, "name": f"{first_name} {last_name}", "filing_status": filing_status}, indent=2)
+
+
+@mcp.tool()
+def tax_create_return(taxpayer_id: str, year: int, filing_status: str = "") -> str:
+    """Create a new tax return for a taxpayer and year."""
+    store = TaxStore()
+    years = store.conn.execute("SELECT id FROM tax_years WHERE year = ?", [year]).fetchone()
+    if years:
+        year_id = years[0]
+    else:
+        year_id = str(uuid.uuid4())[:8]
+        store.conn.execute("INSERT INTO tax_years (id, year, status, created_at) VALUES (?, ?, ?, ?)",
+                           [year_id, year, "draft", __import__("datetime").datetime.now().isoformat()])
+    taxpayer = store.conn.execute("SELECT * FROM taxpayers WHERE id = ?", [taxpayer_id]).fetchone()
+    if not taxpayer:
+        store.close()
+        return json.dumps({"error": "Taxpayer not found"})
+    fs = filing_status or taxpayer[7]
+    from yoraito_tax.models import TaxReturn, ReturnStatus
+    tax_return = TaxReturn(id=str(uuid.uuid4())[:8], taxpayer_id=taxpayer_id, tax_year_id=year_id,
+                           filing_status=fs, status="draft")
+    store.save_return(tax_return)
+    store.close()
+    return json.dumps({"id": tax_return.id, "year": year, "filing_status": fs, "status": "draft"}, indent=2)
+
+
+@mcp.tool()
+def tax_ingest_document(file_path: str, taxpayer_id: str, year: int) -> str:
+    """Upload and parse a tax document (W-2, 1099, etc.) from a PDF or file path."""
+    store = TaxStore()
+    doc_type, data = parse_pdf(file_path)
+    years = store.conn.execute("SELECT id FROM tax_years WHERE year = ?", [year]).fetchone()
+    if years:
+        year_id = years[0]
+    else:
+        year_id = str(uuid.uuid4())[:8]
+        store.conn.execute("INSERT INTO tax_years (id, year, status, created_at) VALUES (?, ?, ?, ?)",
+                           [year_id, year, "draft", __import__("datetime").datetime.now().isoformat()])
+    from yoraito_tax.models import Document
+    doc = Document(id=str(uuid.uuid4())[:8], taxpayer_id=taxpayer_id, tax_year_id=year_id,
+                   type=doc_type, file_path=file_path, extracted_data=data)
+    store.save_document(doc)
+
+    # Create income items from extracted data
+    if "wages" in data:
+        from yoraito_tax.models import IncomeItem
+        returns = store.conn.execute("SELECT id FROM tax_returns WHERE taxpayer_id = ? AND tax_year_id = ?",
+                                     [taxpayer_id, year_id]).fetchone()
+        if returns:
+            item = IncomeItem(id=str(uuid.uuid4())[:8], return_id=returns[0], type="wages",
+                              source_doc_id=doc.id, amount=data["wages"],
+                              description=f"Wages from {data.get('employer', 'employer')}")
+            store.save_income_item(item)
+
+    store.close()
+    return json.dumps({"doc_id": doc.id, "type": doc.type.value, "extracted": data}, indent=2)
+
+
+@mcp.tool()
+def tax_calculate(return_id: str) -> str:
+    """Calculate tax liability for a return."""
+    store = TaxStore()
+    ret = store.conn.execute("SELECT * FROM tax_returns WHERE id = ?", [return_id]).fetchone()
+    if not ret:
+        store.close()
+        return json.dumps({"error": "Return not found"})
+    ret_cols = [d[0] for d in store.conn.description]
+    ret_data = dict(zip(ret_cols, ret))
+    income_items = store.get_income_items(return_id)
+    deductions = store.get_deductions(return_id)
+    credits = store.get_credits(return_id)
+    store.close()
+
+    result = calculate_full_return(
+        filing_status=ret_data["filing_status"],
+        income_items=income_items,
+        deductions_list=deductions,
+        credits_list=credits,
+        use_standard=True,
+    )
+    return json.dumps(result, indent=2)
+
+
+@mcp.tool()
+def tax_deductions(return_id: str) -> str:
+    """List and manage deductions for a return."""
+    store = TaxStore()
+    deductions = store.get_deductions(return_id)
+    store.close()
+    return json.dumps(deductions, indent=2)
+
+
+@mcp.tool()
+def tax_credits(return_id: str) -> str:
+    """List and manage credits for a return."""
+    store = TaxStore()
+    credits = store.get_credits(return_id)
+    store.close()
+    return json.dumps(credits, indent=2)
+
+
+@mcp.tool()
+def tax_suggest_deductions(return_id: str) -> str:
+    """AI suggests potential deductions."""
+    store = TaxStore()
+    income_items = store.get_income_items(return_id)
+    deductions = store.get_deductions(return_id)
+    store.close()
+    suggestions = suggest_deductions(income_items, deductions)
+    return json.dumps({"suggestions": suggestions}, indent=2)
+
+
+@mcp.tool()
+def tax_check_compliance(return_id: str) -> str:
+    """AI flags audit risks and compliance issues."""
+    store = TaxStore()
+    income_items = store.get_income_items(return_id)
+    deductions = store.get_deductions(return_id)
+    credits = store.get_credits(return_id)
+    store.close()
+    data = {"income_items": income_items, "deductions": deductions, "credits": credits}
+    issues = check_compliance(data)
+    return json.dumps({"issues": issues}, indent=2)
+
+
+@mcp.tool()
+def tax_explain(concept: str) -> str:
+    """AI explains a tax concept in plain English."""
+    return json.dumps({"explanation": explain_concept(concept)}, indent=2)
+
+
+@mcp.tool()
+def tax_generate_forms(return_id: str) -> str:
+    """Generate 1040 PDF + schedules."""
+    return json.dumps({"status": "PDF generation coming soon", "return_id": return_id}, indent=2)
+
+
+@mcp.tool()
+def tax_export(return_id: str) -> str:
+    """Export evidence pack (JSON/ZIP)."""
+    return json.dumps({"status": "Export coming soon", "return_id": return_id}, indent=2)
+
+
+@mcp.tool()
+def tax_lineage(return_id: str) -> str:
+    """Query calculation lineage."""
+    store = TaxStore()
+    calcs = store.get_calculations(return_id)
+    store.close()
+    return json.dumps(calcs, indent=2)
+
+
+def main():
+    mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()

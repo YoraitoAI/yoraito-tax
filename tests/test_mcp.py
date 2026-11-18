@@ -1,0 +1,36 @@
+"""Tests for yoraito-tax MCP server."""
+
+import sys
+import asyncio
+from pathlib import Path
+
+sys.path.insert(0, "src")
+
+from yoraito_tax.mcp_server import mcp
+
+
+def test_list_tools():
+    async def main():
+        tools = await mcp.list_tools()
+        names = [t.name for t in tools]
+        assert "tax_create_taxpayer" in names
+        assert "tax_create_return" in names
+        assert "tax_ingest_document" in names
+        assert "tax_calculate" in names
+        assert "tax_deductions" in names
+        assert "tax_credits" in names
+        assert "tax_suggest_deductions" in names
+        assert "tax_check_compliance" in names
+        assert "tax_explain" in names
+        assert "tax_generate_forms" in names
+        assert "tax_export" in names
+        assert "tax_lineage" in names
+        assert len(names) == 12
+    asyncio.run(main())
+
+
+def test_tax_explain():
+    async def main():
+        result = await mcp.call_tool("tax_explain", {"concept": "standard deduction"})
+        assert result is not None
+    asyncio.run(main())
