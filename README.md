@@ -71,6 +71,51 @@ yoraito-tax is an open-source, local-first tax preparation tool that handles US 
 └──────────────────────────────────────┘└─────────────────────────────────────┘
 ```
 
+## Shared Repos & Patterns
+
+All Yoraito tools share common infrastructure and patterns. yoraito-tax should reuse these to avoid reinventing the wheel:
+
+### Core Infrastructure (yoraito-core)
+- `yoraito_core.paths` — data directory: `~/.yoraito/tax/`
+- `yoraito_core.money` — tax amounts as Decimal (never float)
+- `yoraito_core.storage.SnapshotStore` — DuckDB on Parquet for auditable storage
+- `yoraito_core.secretstore` — OS keychain for SSN encryption (AES-256)
+- `yoraito_core.localapi` — API guard (Host allowlist, Origin check, per-install key)
+- `yoraito_core.installkey` — per-install key for API authentication
+- `yoraito_core.llm` (to be created) — BYOAI LLM client (auto-detect Ollama, OpenAI, Anthropic)
+- `yoraito_core.oauth` — OAuth for IRS e-file API (future)
+- `yoraito_core.ratelimit` — per-account rate limiting
+
+### Desktop App (yoraito-desktop)
+- Electron shell (CSP, sandbox, IPC, single instance lock)
+- PyInstaller backend entry point template
+- NSIS installer template
+- Build scripts
+- Copy `desktop/` directory, replace placeholders, build
+
+### Office Add-ins (yoraito-office-addins)
+- Excel (Office.js) add-in template (sideloaded, fully local)
+- Google Sheets (Apps Script) add-on template (launcher)
+- Sideloading guide, AppSource/Marketplace guide
+
+### Patterns to Reuse (from yoraito-model-diff, yoraito-recon, yoraito-captable)
+- **FastAPI web app** — single-page HTML/JS, upload → process → results
+- **MCP server** — stdio transport, tool registration pattern
+- **CLI** — argparse with subcommands, `--port` flag, `web` command
+- **AI integration** — `llm.py` + `ai.py` pattern (BYOAI, auto-detect)
+- **DuckDB storage** — schema, save/get/query patterns
+- **Testing** — pytest with conftest.py (LLM isolation), test patterns
+- **Security** — path traversal fix, CORS, TrustedHost, XSS escaping, temp cleanup
+- **Evidence export** — JSON + ZIP with integrity hashes
+
+### Reference Implementations
+- `yoraito-model-diff` — Most mature. Study web app, MCP server, AI integration, security hardening, desktop app.
+- `yoraito-recon` — Study PDF parsing (pdfplumber), column auto-detection, N-way matching.
+- `yoraito-captable` — Study DuckDB storage, CLI, web app, MCP, AI integration patterns.
+- `yoraito-sync` — Study Windows installer (Inno Setup), CI/CD, GitHub workflow.
+
+---
+
 ## Existing Open-Source to Extend (VERIFIED)
 
 | Project | License | Stars | Last Updated | What it does | Usable? |
@@ -83,9 +128,26 @@ yoraito-tax is an open-source, local-first tax preparation tool that handles US 
 | pytesseract | Apache-2.0 | 6K+ | 2026 | OCR for scanned documents | Yes - Apache-2.0, usable |
 
 ### Build approach
-Build from scratch, but reuse yoraito-core for shared infrastructure (paths, money, storage, secretstore, localapi, installkey).
+Build from scratch, but reuse shared Yoraito infrastructure for faster development:
 
-Study PSLmodels/Tax-Calculator (CC0) for tax calculation logic (brackets, deductions, credits are public domain facts). Study b-k/py1040 (GPL) for 1040 form logic but do not copy code. Study ustaxes/UsTaxes (AGPL) for UI/UX patterns but do not fork. Use pdfplumber for W-2/1099 PDF extraction. Use reportlab for generating IRS-acceptable PDF forms.
+**Shared repos to leverage:**
+- `yoraito-core` — paths, money, storage, secretstore, localapi, installkey, llm, oauth, ratelimit
+- `yoraito-desktop` — Electron + PyInstaller + NSIS desktop app template (copy `desktop/` directory)
+- `yoraito-office-addins` — Excel (Office.js) and Google Sheets (Apps Script) add-in templates
+- `yoraito-model-diff` — FastAPI web app pattern, MCP server pattern, CLI structure, test patterns, AI integration
+- `yoraito-recon` — PDF parsing (pdfplumber), column auto-detection, DuckDB storage patterns, web UI
+- `yoraito-captable` — DuckDB storage, CLI, web app, MCP server, AI integration patterns
+
+**Study (do not copy code):**
+- PSLmodels/Tax-Calculator (CC0) — tax calculation logic (brackets, deductions, credits are public domain facts)
+- b-k/py1040 (GPL) — 1040 form logic
+- ustaxes/UsTaxes (AGPL) — UI/UX patterns
+
+**Reuse (MIT/Apache/BSD):**
+- pdfplumber (MIT) — W-2/1099 PDF extraction (already in recon)
+- pytesseract (Apache-2.0) — OCR for scanned documents (already in recon)
+- reportlab (BSD) — PDF form generation (already in model-diff)
+- Shoobx/pyocf (MIT) — OCF data interchange
 
 ### yoraito-core integration
 - `yoraito_core.paths` — data directory: `~/.yoraito/tax/`
@@ -348,6 +410,11 @@ Study PSLmodels/Tax-Calculator (CC0) for tax calculation logic (brackets, deduct
 ### Technology Stack
 
 - **Base:** Build from scratch — Python + FastAPI + DuckDB
+- **Shared Core:** yoraito-core (paths, money, storage, secretstore, localapi, installkey, llm, oauth, ratelimit)
+- **Shared Desktop:** yoraito-desktop template (Electron + PyInstaller + NSIS)
+- **Shared Add-ins:** yoraito-office-addins template (Excel Office.js + Google Sheets Apps Script)
+- **Shared Patterns:** yoraito-model-diff (FastAPI web app, MCP server, CLI, AI integration)
+- **Shared Patterns:** yoraito-recon (PDF parsing, column auto-detection, DuckDB storage)
 - **Shared Core:** yoraito-core (paths, money, storage, secretstore, installkey, localapi, oauth, ratelimit)
 - **Database:** DuckDB (local, on Parquet files) — no Postgres needed (via yoraito-core storage patterns)
 - **Money:** yoraito-core.money (Decimal, never float) — SCALE = DECIMAL(18,4)
@@ -358,7 +425,9 @@ Study PSLmodels/Tax-Calculator (CC0) for tax calculation logic (brackets, deduct
 - **PDF Parsing:** pdfplumber (W-2, 1099 extraction) + pytesseract (OCR for scanned)
 - **Frontend:** React + Tailwind (or single-page HTML/JS for MVP)
 - **MCP Server:** Python (mcp library)
-- **Desktop Wrapper (Optional):** Tauri v2 or yoraito-desktop template
+- **Desktop Wrapper (Optional):** yoraito-desktop template (Electron + PyInstaller + NSIS)
+- **Excel Add-in:** yoraito-office-addins template (Office.js, sideloaded, fully local)
+- **Google Sheets Add-on:** yoraito-office-addins template (Apps Script launcher)
 - **AI:** OpenAI-compatible endpoints (BYOAI) via yoraito-core.llm (to be created)
 
 ### Data Schema
@@ -594,9 +663,9 @@ CREATE TABLE audit_log (
 ## Distribution Strategy
 
 ### For Non-Technical Users (Taxpayers)
-1. **Desktop app** (Tauri/Electron wrapping web app + Python backend)
-2. **Web app** (upload documents, see results, export PDF)
-3. **Shell installer** (macOS/Linux) and **batch installer** (Windows)
+1. **Desktop app** (yoraito-desktop template: Electron + PyInstaller + NSIS) — primary
+2. **Web app** (upload documents, see results, export PDF) — fallback
+3. **Shell installer** (macOS/Linux) and **batch installer** (Windows) — from yoraito-model-diff pattern
 
 ### For Technical Users
 1. **pip install**: `pip install yoraito-tax[all]`
@@ -608,6 +677,10 @@ CREATE TABLE audit_log (
 2. **Batch processing** (prepare all returns at once)
 3. **Dashboard** (track status across all clients)
 4. **Bulk PDF export** (generate all returns)
+
+### For Excel Users
+1. **Excel add-in** (yoraito-office-addins template, sideloaded, fully local)
+2. **Google Sheets add-on** (yoraito-office-addins template, launcher)
 
 ### Port Configuration
 - Default: 17845 (non-standard, unlikely to conflict)
@@ -628,9 +701,26 @@ CREATE TABLE audit_log (
 | reportlab | BSD | 1K+ | Python | PDF generation | Yes - BSD, usable |
 
 ### Build approach
-Build from scratch, but reuse yoraito-core for shared infrastructure (paths, money, storage, secretstore, localapi, installkey).
+Build from scratch, but reuse shared Yoraito infrastructure for faster development:
 
-Study PSLmodels/Tax-Calculator (CC0) for tax calculation logic (brackets, deductions, credits are public domain facts). Study b-k/py1040 (GPL) for 1040 form logic but do not copy code. Study ustaxes/UsTaxes (AGPL) for UI/UX patterns but do not fork. Use pdfplumber for W-2/1099 PDF extraction. Use reportlab for generating IRS-acceptable PDF forms.
+**Shared repos to leverage:**
+- `yoraito-core` — paths, money, storage, secretstore, localapi, installkey, llm, oauth, ratelimit
+- `yoraito-desktop` — Electron + PyInstaller + NSIS desktop app template (copy `desktop/` directory)
+- `yoraito-office-addins` — Excel (Office.js) and Google Sheets (Apps Script) add-in templates
+- `yoraito-model-diff` — FastAPI web app pattern, MCP server pattern, CLI structure, test patterns, AI integration
+- `yoraito-recon` — PDF parsing (pdfplumber), column auto-detection, DuckDB storage patterns, web UI
+- `yoraito-captable` — DuckDB storage, CLI, web app, MCP server, AI integration patterns
+
+**Study (do not copy code):**
+- PSLmodels/Tax-Calculator (CC0) — tax calculation logic (brackets, deductions, credits are public domain facts)
+- b-k/py1040 (GPL) — 1040 form logic
+- ustaxes/UsTaxes (AGPL) — UI/UX patterns
+
+**Reuse (MIT/Apache/BSD):**
+- pdfplumber (MIT) — W-2/1099 PDF extraction (already in recon)
+- pytesseract (Apache-2.0) — OCR for scanned documents (already in recon)
+- reportlab (BSD) — PDF form generation (already in model-diff)
+- Shoobx/pyocf (MIT) — OCF data interchange
 
 ### yoraito-core integration
 - `yoraito_core.paths` — data directory: `~/.yoraito/tax/`
