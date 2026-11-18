@@ -132,6 +132,33 @@ def api_explain(concept: str = Form(...)):
     return JSONResponse(content={"explanation": explanation})
 
 
+@app.post("/api/bulk/create")
+def api_bulk_create(name: str = Form(...), year: int = Form(...)):
+    import uuid
+    from datetime import datetime
+    store = TaxStore()
+    batch_id = str(uuid.uuid4())[:8]
+    store.save_bulk_batch(batch_id, name, 0)
+    store.close()
+    return JSONResponse(content={"batch_id": batch_id, "name": name})
+
+
+@app.get("/api/bulk/batches")
+def api_bulk_batches():
+    store = TaxStore()
+    batches = store.get_bulk_batches()
+    store.close()
+    return JSONResponse(content=batches)
+
+
+@app.get("/api/bulk/items/{batch_id}")
+def api_bulk_items(batch_id: str):
+    store = TaxStore()
+    items = store.get_bulk_items(batch_id)
+    store.close()
+    return JSONResponse(content=items)
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok", "port": int(os.environ.get("YORAITO_PORT", DEFAULT_PORT))}

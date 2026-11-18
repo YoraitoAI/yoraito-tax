@@ -106,6 +106,26 @@ class TaxStore:
             )
         """)
         self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS bulk_batches (
+                id VARCHAR PRIMARY KEY,
+                name VARCHAR NOT NULL,
+                status VARCHAR DEFAULT 'pending',
+                total_returns INTEGER DEFAULT 0,
+                completed_returns INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS bulk_batch_items (
+                id VARCHAR PRIMARY KEY,
+                batch_id VARCHAR NOT NULL,
+                return_id VARCHAR NOT NULL,
+                taxpayer_name VARCHAR,
+                status VARCHAR DEFAULT 'pending',
+                error_message VARCHAR
+            )
+        """)
+        self.conn.execute("""
             CREATE TABLE IF NOT EXISTS workpapers (
                 id VARCHAR PRIMARY KEY, return_id VARCHAR NOT NULL,
                 doc_id VARCHAR, checklist_item VARCHAR NOT NULL,
@@ -229,6 +249,34 @@ class TaxStore:
 
     def get_calculations(self, return_id: str):
         rows = self.conn.execute("SELECT * FROM calculations WHERE return_id = ?", [return_id]).fetchall()
+        cols = [d[0] for d in self.conn.description]
+        return [dict(zip(cols, r)) for r in rows]
+
+    def save_bulk_batch(self, batch_id: str, name: str, total: int):
+        self.conn.execute("""
+            INSERT INTO bulk_batches (id, name, total_returns, status)
+            VALUES (?, ?, ?, 'pending')
+            ON CONFLICT (id) DO UPDATE SET name = ?, total_returns = ?
+        """, [batch_id, name, total, name, total])
+
+    def add_bulk_item(self, item_id: str, batch_id: str, return_id: str, taxpayer_name: str):
+        self.conn.execute("""
+            INSERT INTO bulk_batch_items (id, batch_id, return_id, taxpayer_name, status)
+            VALUES (?, ?, ?, ?, 'pending')
+        """, [item_id, batch_id, return_id, taxpayer_name])
+
+    def update_bulk_item(self, item_id: str, status: str, error: str = ""):
+        self.conn.execute("""
+            UPDATE bulk_batch_items SET status = ?, error_message = ? WHERE id = ?
+        """, [status, error, item_id])
+
+    def get_bulk_batches(self):
+        rows = self.conn.execute("SELECT * FROM bulk_batches ORDER BY created_at DESC").fetchall()
+        cols = [d[0] for d in self.conn.description]
+        return [dict(zip(cols, r)) for r in rows]
+
+    def get_bulk_items(self, batch_id: str):
+        rows = self.conn.execute("SELECT * FROM bulk_batch_items WHERE batch_id = ?", [batch_id]).fetchall()
         cols = [d[0] for d in self.conn.description]
         return [dict(zip(cols, r)) for r in rows]
 

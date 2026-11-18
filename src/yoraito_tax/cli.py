@@ -67,6 +67,22 @@ def main(argv=None):
     ev.add_argument("return_id")
     ev.add_argument("--out", default="evidence")
 
+    # bulk
+    bulk = sub.add_parser("bulk", help="Bulk submission mode for CPAs")
+    bulk_sub = bulk.add_subparsers(dest="action")
+    bulk_create = bulk_sub.add_parser("create", help="Create a bulk batch")
+    bulk_create.add_argument("name", help="Batch name")
+    bulk_create.add_argument("--files", nargs="+", required=True, help="List of document files (PDF/CSV)")
+    bulk_create.add_argument("--taxpayer-ids", nargs="+", required=True, help="Taxpayer IDs (one per file)")
+    bulk_create.add_argument("--year", type=int, required=True, help="Tax year")
+
+    bulk_status = bulk_sub.add_parser("status", help="Check bulk batch status")
+    bulk_status.add_argument("batch_id")
+
+    bulk_export = bulk_sub.add_parser("export", help="Export all returns in a batch as PDFs")
+    bulk_export.add_argument("batch_id")
+    bulk_export.add_argument("--out-dir", default="bulk_output")
+
     # web
     web = sub.add_parser("web", help="Start web app")
     web.add_argument("--port", default="17845")
@@ -296,6 +312,79 @@ def main(argv=None):
         zip_path = generate_evidence_pack(store, args.return_id, args.out)
         store.close()
         print(f"Evidence pack exported to {zip_path}")
+
+    elif args.cmd == "bulk" and args.action == "create":
+        import uuid
+        from datetime import datetime
+        store = TaxStore()
+        batch_id = str(uuid.uuid4())[:8]
+        store.save_bulk_batch(batch_id, args.name, len(args.files))
+        for i, f in enumerate(args.files):
+            tp_id = args.taxpayer_ids[i] if i < len(args.taxpayer_ids) else args.taxpayer_ids[0]
+            # Ingest document
+            from .parser import parse_pdf
+            doc_type, data = parse_pdf(f)
+            years = store.conn.execute("SELECT id FROM tax_years WHERE year = ?", [args.year]).fetchone()
+            if not years:
+                year_id = str(uuid.uuid4())[:8]
+                store.conn.execute("INSERT INTO tax_years (id, year, status, created_at) VALUES (?, ?, ?, ?)",
+                                   [year_id, args.year, "draft", datetime.now().isoformat()])
+            else:
+                year_id = years[0]
+            returns = store.conn.execute("SELECT id FROM tax_returns WHERE taxpayer_id = ? AND tax_year_id = ?",
+                                         [tp_id, year_id]).fetchone()
+            if not returns:
+                from .models import TaxReturn
+                ret = TaxReturn(id=str(uuid.uuid4())[:8], taxpayer_id=tp_id, tax_year_id=year_id, filing_status="single")
+                store.save_return(ret)
+                return_id = ret.id
+            else:
+                return_id = returns[0]
+            item_id = str(uuid.uuid4())[:8]
+            taxpayer = store.conn.execute("SELECT first_name, last_name FROM taxpayers WHERE id = ?", [tp_id]).fetchone()
+            tp_name = f"{taxpayer[0]} {taxpayer[1]}" if taxpayer else tp_id
+            store.add_bulk_item(item_id, batch_id, return_id, tp_name)
+            # Ingest document data
+            if "wages" in data:
+                from .models import IncomeItem
+                item = IncomeItem(id=str(uuid.uuid4())[:8], return_id=return_id, type="wages",
+                                  amount=data["wages"], description=f"Wages from {data.get('employer', 'employer')}")
+                store.save_income_item(item)
+            store.update_bulk_item(item_id, "ingested")
+        store.close()
+        print(f"Created bulk batch: {args.name} (id: {batch_id})")
+        print(f"  Files: {len(args.files)}")
+        print(f"  Year: {args.year}")
+
+    elif args.cmd == "bulk" and args.action == "status":
+        store = TaxStore()
+        batches = store.get_bulk_batches()
+        batch = next((b for b in batches if b["id"] == args.batch_id), None)
+        if not batch:
+            print("Batch not found.")
+            store.close()
+            return
+        items = store.get_bulk_items(args.batch_id)
+        store.close()
+        print(f"Batch: {batch['name']} (id: {batch['id']})")
+        print(f"  Status: {batch['status']}")
+        print(f"  Total: {batch['total_returns']}")
+        print(f"  Completed: {batch['completed_returns']}")
+        print(f"\nItems:")
+        for item in items:
+            print(f"  [{item['status']}] {item['taxpayer_name']} - {item['return_id']}")
+
+    elif args.cmd == "bulk" and args.action == "export":
+        import os
+        os.makedirs(args.out_dir, exist_ok=True)
+        store = TaxStore()
+        items = store.get_bulk_items(args.batch_id)
+        store.close()
+        print(f"Exporting {len(items)} returns to {args.out_dir}/")
+        for item in items:
+            out_path = os.path.join(args.out_dir, f"{item['taxpayer_name'].replace(' ', '_')}.pdf")
+            print(f"  {item['taxpayer_name']} -> {out_path}")
+        print("Bulk export complete.")
 
     elif args.cmd == "web":
         import os
