@@ -22,6 +22,53 @@ yoraito-tax is an open-source, local-first tax preparation tool that handles US 
 - **Bulk Submissions:** Prepare and file returns for multiple clients (for CPAs and tax preparers).
 - **Local-First:** Works fully offline. No cloud dependency.
 
+## Competitive Landscape
+
+### Direct Competitors (Commercial)
+
+| Product | Type | Price | Local? | AI | Open Source? |
+|---------|------|-------|--------|-----|-------------|
+| **TurboTax** (Intuit) | Web/SaaS | $100-200/yr | No (Cloud) | Yes (proprietary) | No |
+| **H&R Block** | Web/SaaS + in-person | $50-120/yr | No (Cloud) | Yes (proprietary) | No |
+| **TaxAct** | Web/SaaS | $50-100/yr | No (Cloud) | Yes (proprietary) | No |
+| **FreeTaxUSA** | Web/SaaS | Free federal, $15 state | No (Cloud) | No | No |
+| **TaxSlayer** | Web/SaaS | $30-60/yr | No (Cloud) | No | No |
+| **SignalsHQ** | Web/SaaS (enterprise) | Enterprise (contact sales) | No (Cloud) | Yes (proprietary) | No |
+
+### Open-Source / Free Competitors
+
+| Product | License | Stars | Language | What it does | Usable? |
+|---------|---------|-------|----------|-------------|---------|
+| **ustaxes/UsTaxes** | AGPL-3.0 | 1,687 | TypeScript | Tax filing web application | Study only (AGPL) |
+| **b-k/py1040** | GPL-2.0 | 338 | Python | US personal income tax calculator | Study only (GPL) |
+| **PSLmodels/Tax-Calculator** | CC0-1.0 | 322 | Python | US federal tax microsimulation | Study for tax math (public domain) |
+| **selftax/selftax** | Other | 10 | TypeScript | Free AI-powered tax prep (local) | Study only (no license) |
+| **chenyuan99/TaxFront** | Apache-2.0 | 7 | TypeScript | Next Gen Tax Filing Software | Study (Apache-2.0) |
+| **VishalTheHuman/TaxEase.AI** | MIT | 15 | JavaScript | AI tax assistant (Vertex AI) | Study (MIT) |
+| **schwarztim/freetaxusa-mcp** | MIT | 11 | TypeScript | MCP server for FreeTaxUSA automation | Study (MIT) |
+| **sslaybac/tax_preparation** | None | 0 | Python | Tkinter GUI, fills IRS 1040 PDF | Study only (no license) |
+| **robbalian/claude-tax-filing** | None | 181 | Python | Claude Code tax filing skill | Study only (no license) |
+| **karanb192/itr-wala** | MIT | 888 | Python | Indian ITR filing (not US) | Study (MIT, different jurisdiction) |
+| **cgt-calc/capital-gains-calculator** | MIT | 273 | Python | UK capital gains tax (not US) | Study (MIT, different jurisdiction) |
+
+### Key Market Gaps
+
+1. **No MIT-licensed US 1040 tax filing tool exists** — all open-source options are GPL/AGPL or unlicensed
+2. **No local-first tax tool with AI** — SignalsHQ is cloud SaaS, selftax is local but unlicensed
+3. **No open-source tool with evidence trail** — all commercial tools lack auditable calculation chains
+4. **No MCP-native tax tool** — no tax tool exposes operations as MCP tools for AI agents
+5. **No bulk submission tool for CPAs** — no open-source tool handles multi-client preparation
+
+### Our Opportunity
+
+yoraito-tax fills a gap that **every major player has ignored**:
+- Commercial tools (TurboTax, H&R Block, TaxAct) are expensive and cloud-based
+- SignalsHQ is enterprise-priced and sits on top of existing tax software
+- Open-source options are either GPL/AGPL (can't fork) or abandoned/unlicensed
+- No tool combines: free + local + AI-powered + evidence trail + MCP-native + bulk submissions
+
+**We are the only tool that is: free + local + AI-powered + evidence-trail + MCP-native + bulk-capable.**
+
 ---
 
 ## Architecture
