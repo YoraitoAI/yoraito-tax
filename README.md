@@ -206,6 +206,18 @@ Build from scratch, but reuse shared Yoraito infrastructure for faster developme
 └─────────────────┘       └─────────────────┘
 
 ┌─────────────────┐       ┌─────────────────┐
+│  workpaper      │       │   leadsheet     │
+├─────────────────┤       ├─────────────────┤
+│ id (PK)         │       │ id (PK)         │
+│ return_id (FK)  │       │ return_id (FK)  │
+│ doc_id (FK)     │       │ line_number     │
+│ checklist_item  │       │ description     │
+│ status          │       │ amount          │
+│ matched_by      │       │ source_doc_id   │
+│ reviewed_at     │       │ reviewed        │
+└─────────────────┘       └─────────────────┘
+
+┌─────────────────┐       ┌─────────────────┐
 │  calculation    │       │  submission     │
 ├─────────────────┤       ├─────────────────┤
 │ id (PK)         │       │ id (PK)         │
@@ -243,6 +255,8 @@ Build from scratch, but reuse shared Yoraito infrastructure for faster developme
 | **credit** | Tax credit (EITC, CTC, education, etc.) |
 | **calculation** | Individual line calculation on Form 1040 with formula and source refs |
 | **submission** | Filing submission record (type: paper, e-file; status, IRN ack) |
+| **workpaper** | Uploaded document matched to checklist item (status, review state) |
+| **leadsheet** | Auto-built leadsheet line (drills down to source document) |
 | **audit_log** | Hash-chained audit log of every action |
 
 ---
@@ -252,11 +266,14 @@ Build from scratch, but reuse shared Yoraito infrastructure for faster developme
 ### 1. Document Ingestion
 - Upload W-2, 1099-INT, 1099-DIV, 1099-NEC, 1099-MISC, K-1, 1098, 1098-E
 - PDF parsing with pdfplumber (table extraction)
-- OCR for scanned documents (pytesseract)
+- OCR for scanned documents (pytesseract) — handles faxed, crooked, handwritten scans
 - Auto-detect document type from content
 - Extract fields: employer EIN, wages, federal/state tax withheld, etc.
 - Manual entry fallback for documents that can't be parsed
 - Support for multiple documents of the same type
+- **AI Intake (from SignalsHQ):** Read prior year return, build document checklist, ask only relevant questions
+- **Workpapers (from SignalsHQ):** Split multi-document scans, match files to checklist by content, flag wrong-year and duplicate forms
+- **Extraction accuracy:** Handle K-1s with K-3 footnotes and per-state detail, 40-page consolidated 1099s, Schedule C from uploaded P&L
 
 ### 2. Income Calculation
 - Wages, salaries, tips (W-2 Box 1)
@@ -306,6 +323,7 @@ Build from scratch, but reuse shared Yoraito infrastructure for faster developme
 - State tax calculation (state-specific, Phase 2)
 
 ### 6. Form Generation
+- **Leadsheet auto-build (from SignalsHQ):** Build leadsheet from first upload, recalculate as documents arrive on different days. Every figure drills down to its source document.
 - Form 1040 (main form)
 - Schedule 1 (Additional Income and Adjustments)
 - Schedule 2 (Additional Taxes)
@@ -394,7 +412,17 @@ Build from scratch, but reuse shared Yoraito infrastructure for faster developme
 8. System generates 50 PDFs for filing
 9. CPA exports summary report
 
-### Journey 5: AI-Assisted Deduction Discovery
+### Journey 5: AI-Assisted Intake (from SignalsHQ)
+1. User uploads prior year return (PDF)
+2. AI reads the return and builds a document checklist
+3. AI asks only relevant questions (not a 30-page organizer)
+4. User answers questions, uploads documents as prompted
+5. AI matches each uploaded file to its checklist requirement
+6. AI flags wrong-year and duplicate forms
+7. System builds leadsheet from first upload, recalculates as documents arrive
+8. Every figure drills down to its source document
+
+### Journey 6: AI-Assisted Deduction Discovery
 1. User uploads W-2 and bank statement
 2. AI scans transactions: "I found $2,400 in charitable donations to 501(c)(3) organizations"
 3. AI suggests: "You may qualify for the home office deduction (you work from home)"
@@ -524,6 +552,28 @@ CREATE TABLE submissions (
     confirmation TEXT
 );
 
+CREATE TABLE workpapers (
+    id TEXT PRIMARY KEY,
+    return_id TEXT REFERENCES tax_returns(id),
+    doc_id TEXT REFERENCES documents(id),
+    checklist_item TEXT NOT NULL,
+    status TEXT DEFAULT 'pending',
+    matched_by TEXT,
+    reviewed_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE leadsheet (
+    id TEXT PRIMARY KEY,
+    return_id TEXT REFERENCES tax_returns(id),
+    line_number TEXT NOT NULL,
+    description TEXT NOT NULL,
+    amount DECIMAL(18,2) NOT NULL,
+    source_doc_id TEXT REFERENCES documents(id),
+    reviewed BOOLEAN DEFAULT false,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE audit_log (
     id TEXT PRIMARY KEY,
     return_id TEXT REFERENCES tax_returns(id),
@@ -594,10 +644,15 @@ CREATE TABLE audit_log (
 - `tax.generate_forms` — generate 1040 PDF + schedules
 - `tax.export` — export evidence pack (JSON/ZIP)
 - `tax.lineage` — query calculation lineage
+- `tax.intake` — AI builds document checklist from prior year return
+- `tax.workpapers` — match uploaded files to checklist, flag wrong-year/duplicates
+- `tax.leadsheet` — auto-build leadsheet from uploaded documents
+- `tax.elan` — AI answers tax questions citing IRS regulations and court rulings
 
 ## Skills
 
 - `yoraito-tax.md` — teaches AI agent the tax workflow: ingest documents → calculate → review deductions → check compliance → generate forms → export
+- `yoraito-tax-intake.md` — teaches AI agent the intake workflow: read prior year → build checklist → ask questions → match documents
 
 ## Development Roadmap
 
@@ -608,6 +663,13 @@ CREATE TABLE audit_log (
 - [ ] Standard deduction
 - [ ] Basic 1040 calculation (single filer, W-2 only)
 - [ ] PDF generation (Form 1040)
+- [ ] AI Intake (read prior year return, build document checklist)
+
+### Phase 1.5: Workpapers & Leadsheet (Slices 3.5-4)
+- [ ] Workpapers (split multi-document scans, match files to checklist by content)
+- [ ] Flag wrong-year and duplicate forms
+- [ ] Leadsheet auto-build (from first upload, recalculate as documents arrive)
+- [ ] Source document traceability (every figure drills down to source)
 
 ### Phase 2: Deductions & Credits (Slices 4-6)
 - [ ] Itemized deductions (Schedule A)
@@ -717,6 +779,8 @@ SignalsHQ (signalshq.io) is the closest commercial competitor in the AI tax prep
 - No mobile app (responsive web first)
 - No e-signing (use existing e-sign tools)
 - No tax filing service (we provide the tool, user files themselves)
+- No filing agent for existing tax software (we generate PDFs directly; SignalsHQ does this but it requires integration with proprietary software)
+- No advisory scanning initially (Phase 2 feature)
 
 ## Distribution Strategy
 
@@ -817,6 +881,10 @@ The AI agent can:
 - Explain tax concepts ("What is the difference between marginal and effective tax rate?")
 - Check for missing documents ("You reported rental income but no 1099-MISC was uploaded")
 - Suggest filing status ("Based on your situation, Married Filing Jointly may save $X")
+- **AI Intake (from SignalsHQ):** Read prior year return, build document checklist, ask only relevant questions
+- **AI Workpapers (from SignalsHQ):** Match uploaded files to checklist by content, flag wrong-year and duplicate forms
+- **Elan (from SignalsHQ):** Read the client's binder, cite IRS regulations and court rulings, flag what's blocking filing
+- **Advisory (from SignalsHQ):** Scan client book for planning opportunities, rank by estimated value
 - Invoke MCP tools on behalf of the user
 
 The AI agent cannot:
@@ -850,10 +918,15 @@ The AI agent cannot:
 - `tax.generate_forms` — generate 1040 PDF + schedules
 - `tax.export` — export evidence pack (JSON/ZIP)
 - `tax.lineage` — query calculation lineage
+- `tax.intake` — AI builds document checklist from prior year return
+- `tax.workpapers` — match uploaded files to checklist, flag wrong-year/duplicates
+- `tax.leadsheet` — auto-build leadsheet from uploaded documents
+- `tax.elan` — AI answers tax questions citing IRS regulations and court rulings
 
 ## Skills
 
 - `yoraito-tax.md` — teaches AI agent the tax workflow: ingest documents → calculate → review deductions → check compliance → generate forms → export
+- `yoraito-tax-intake.md` — teaches AI agent the intake workflow: read prior year → build checklist → ask questions → match documents
 
 ---
 
