@@ -646,6 +646,64 @@ CREATE TABLE audit_log (
 - 50 active users (taxpayers or preparers)
 - 5 blog posts / demo videos / community mentions
 
+## Competitive Comparison: SignalsHQ
+
+SignalsHQ (signalshq.io) is the closest commercial competitor in the AI tax preparation space. Here's how yoraito-tax compares:
+
+| Feature | SignalsHQ | yoraito-tax |
+|---------|-----------|-------------|
+| **License** | Proprietary SaaS | MIT (open source) |
+| **Price** | Enterprise (contact sales) | Free |
+| **Deployment** | Cloud SaaS | 100% local |
+| **Data privacy** | Cloud (SOC 2, §7216 compliant) | Data never leaves machine |
+| **AI Intake** | ✅ Reads last year's return, builds checklist | 🔄 Planned (Phase 3) |
+| **Document extraction** | ✅ 95%+ accuracy, handles K-1s/K-3s | ✅ PDF parsing (pdfplumber + OCR) |
+| **Leadsheet** | ✅ Auto-builds, recalculates | 🔄 Planned (Phase 2) |
+| **Filing agent** | ✅ Enters data into Lacerte/UltraTax/etc. | ❌ Not planned (we generate PDFs) |
+| **Advisory** | ✅ Scans client book for opportunities | ❌ Not planned |
+| **Elan (AI chat)** | ✅ Reads binder, cites IRS regs | 🔄 AI suggests deductions, flags risks |
+| **Bulk submissions** | ✅ Multi-client | ✅ Planned (Phase 4) |
+| **MCP server** | ✅ (MCP & API mentioned) | ✅ 11 MCP tools |
+| **Open source** | ❌ No | ✅ Yes |
+| **Local-first** | ❌ Cloud SaaS | ✅ 100% local |
+| **BYOAI** | ❌ Proprietary AI | ✅ Any model (Ollama, OpenAI, Anthropic) |
+| **Evidence trail** | ✅ Audit history | ✅ Hash-chained audit log |
+| **IRS e-file** | ✅ (via existing tax software) | 🔄 Phase 5 (requires IRS approval) |
+
+### Key Differentiators
+
+**SignalsHQ strengths:**
+- Full workflow automation (intake → workpapers → extraction → leadsheet → filing → advisory)
+- Integration with existing tax software (Lacerte, UltraTax, CCH, ProConnect, ProSeries, Drake)
+- AI intake that reads prior year returns and builds custom checklists
+- Advisory module that scans entire client book for planning opportunities
+- SOC 2 Type II certified, §7216 compliant
+
+**yoraito-tax strengths:**
+- Free and open source (MIT) — no per-return fees, no subscription
+- 100% local — tax data never leaves the machine (SignalsHQ is cloud SaaS)
+- BYOAI — works with any AI model (local or cloud), no vendor lock-in
+- No dependency on existing tax software — generates IRS-acceptable PDFs directly
+- Evidence trail with hash-chained audit log
+- MCP-native — AI agents can query and manage tax data
+- Bulk submission support for CPAs
+
+### What yoraito-tax Should Learn from SignalsHQ
+1. **AI Intake** — Read prior year return, build document checklist, ask only relevant questions
+2. **Extraction accuracy** — Handle K-1s with K-3 footnotes, 40-page consolidated 1099s, handwritten scans
+3. **Leadsheet auto-build** — Build leadsheet from first upload, recalculate as documents arrive
+4. **Source document traceability** — Every figure drills down to its source document
+5. **Advisory scanning** — Scan client book for planning opportunities (future phase)
+
+### What yoraito-tax Does Differently
+1. **Local-first** — SignalsHQ is cloud SaaS. yoraito-tax runs on the user's machine.
+2. **Open source** — SignalsHQ is proprietary. yoraito-tax is MIT.
+3. **No existing software dependency** — SignalsHQ sits in front of Lacerte/UltraTax. yoraito-tax generates PDFs directly.
+4. **BYOAI** — SignalsHQ uses proprietary AI. yoraito-tax works with any model.
+5. **No per-return fees** — SignalsHQ is enterprise-priced. yoraito-tax is free.
+
+---
+
 ## What We're NOT Building
 - No tax advice (disclaimer required — "consult a tax professional")
 - No e-file initially (PDF generation first, e-file requires IRS approval)
