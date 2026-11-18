@@ -56,6 +56,16 @@ def main(argv=None):
     rep.add_argument("return_id")
     rep.add_argument("--out", default=None)
 
+    # pdf
+    pdf = sub.add_parser("pdf", help="Generate 1040 PDF")
+    pdf.add_argument("return_id")
+    pdf.add_argument("--out", default="return.pdf")
+
+    # evidence
+    ev = sub.add_parser("evidence", help="Export evidence pack (JSON + ZIP)")
+    ev.add_argument("return_id")
+    ev.add_argument("--out", default="evidence")
+
     # web
     web = sub.add_parser("web", help="Start web app")
     web.add_argument("--port", default="17845")
@@ -257,6 +267,31 @@ def main(argv=None):
             print(f"Report written to {args.out}")
         else:
             print(report)
+
+    elif args.cmd == "report":
+        from .report import generate_report
+        store = TaxStore()
+        report = generate_report(store, args.return_id)
+        store.close()
+        if args.out:
+            Path(args.out).write_text(report, encoding="utf-8")
+            print(f"Report written to {args.out}")
+        else:
+            print(report)
+
+    elif args.cmd == "pdf":
+        from .report import generate_1040_pdf
+        store = TaxStore()
+        generate_1040_pdf(store, args.return_id, args.out)
+        store.close()
+        print(f"PDF written to {args.out}")
+
+    elif args.cmd == "evidence":
+        from .report import generate_evidence_pack
+        store = TaxStore()
+        zip_path = generate_evidence_pack(store, args.return_id, args.out)
+        store.close()
+        print(f"Evidence pack exported to {zip_path}")
 
     elif args.cmd == "web":
         import os

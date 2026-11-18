@@ -161,15 +161,31 @@ def tax_explain(concept: str) -> str:
 
 
 @mcp.tool()
-def tax_generate_forms(return_id: str) -> str:
+def tax_generate_forms(return_id: str, output_path: str = "return.pdf") -> str:
     """Generate 1040 PDF + schedules."""
-    return json.dumps({"status": "PDF generation coming soon", "return_id": return_id}, indent=2)
+    store = TaxStore()
+    try:
+        from yoraito_tax.report import generate_1040_pdf
+        path = generate_1040_pdf(store, return_id, output_path)
+        store.close()
+        return json.dumps({"status": "generated", "path": path}, indent=2)
+    except Exception as e:
+        store.close()
+        return json.dumps({"status": "error", "error": str(e)}, indent=2)
 
 
 @mcp.tool()
-def tax_export(return_id: str) -> str:
+def tax_export(return_id: str, output_path: str = "evidence") -> str:
     """Export evidence pack (JSON/ZIP)."""
-    return json.dumps({"status": "Export coming soon", "return_id": return_id}, indent=2)
+    store = TaxStore()
+    try:
+        from yoraito_tax.report import generate_evidence_pack
+        path = generate_evidence_pack(store, return_id, output_path)
+        store.close()
+        return json.dumps({"status": "exported", "path": path}, indent=2)
+    except Exception as e:
+        store.close()
+        return json.dumps({"status": "error", "error": str(e)}, indent=2)
 
 
 @mcp.tool()
