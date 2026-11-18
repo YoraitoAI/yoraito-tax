@@ -269,6 +269,23 @@ def tax_intake(return_id: str) -> str:
 
 
 
+@mcp.tool()
+def tax_ingest_batch(file_paths: list[str], taxpayer_id: str, year: int) -> str:
+    """Ingest multiple tax documents at once."""
+    from yoraito_tax.batch_ingest import ingest_batch
+    results = ingest_batch(file_paths, taxpayer_id, year)
+    return json.dumps({"results": results, "count": len(results)}, indent=2)
+
+
+@mcp.tool()
+def tax_ingest_directory(directory: str, taxpayer_id: str, year: int) -> str:
+    """Ingest all PDF/CSV documents from a directory."""
+    from yoraito_tax.batch_ingest import ingest_from_directory
+    results = ingest_from_directory(directory, taxpayer_id, year)
+    return json.dumps({"results": results, "count": len(results)}, indent=2)
+
+
+
 def main():
     mcp.run(transport="stdio")
 

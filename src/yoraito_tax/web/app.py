@@ -102,6 +102,27 @@ def ingest_document(file: UploadFile = File(...), taxpayer_id: str = Form(...), 
     return JSONResponse(content={"doc_id": doc.id, "type": doc.type.value, "extracted": data})
 
 
+
+@app.post("/api/ingest/batch")
+def ingest_batch_endpoint(files: list[UploadFile] = File(...), taxpayer_id: str = Form(...), year: int = Form(...)):
+    import tempfile, os
+    paths = []
+    for f in files:
+        tmp = Path(tempfile.gettempdir()) / (f.filename or "doc.pdf")
+        tmp.write_bytes(f.file.read())
+        paths.append(str(tmp))
+    from yoraito_tax.batch_ingest import ingest_batch
+    results = ingest_batch(paths, taxpayer_id, year)
+    return JSONResponse(content={"results": results, "count": len(results)})
+
+
+@app.post("/api/ingest/directory")
+def ingest_directory_endpoint(directory: str = Form(...), taxpayer_id: str = Form(...), year: int = Form(...)):
+    from yoraito_tax.batch_ingest import ingest_from_directory
+    results = ingest_from_directory(directory, taxpayer_id, year)
+    return JSONResponse(content={"results": results, "count": len(results)})
+
+
 @app.post("/api/calculate")
 def calculate(return_id: str = Form(...), state: str = Form("")):
     store = TaxStore()

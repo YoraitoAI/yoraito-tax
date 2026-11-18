@@ -368,7 +368,8 @@ def calculate_full_return(
     state_tax = 0.0
     state_info = {}
     if state:
-        state_result = calculate_state_tax(state, taxable_income, filing_status)
+        itemized_for_state = deduction_amount if use_itemized else 0.0
+        state_result = calculate_state_tax(state, taxable_income, filing_status, itemized_deductions=itemized_for_state)
         state_tax = state_result.get("tax", 0.0)
         state_info = state_result
 

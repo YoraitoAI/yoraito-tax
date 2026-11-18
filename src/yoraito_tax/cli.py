@@ -13,6 +13,7 @@ from .calculator import calculate_full_return
 from .parser import parse_pdf, parse_csv, detect_document_type
 from .workpapers import build_checklist, match_documents, detect_wrong_year_documents, detect_duplicate_documents, auto_build_leadsheet, save_leadsheet, save_workpapers, get_workpapers, get_leadsheet
 from .intake import read_prior_year_return, build_intake_checklist, get_intake_questions
+from .batch_ingest import ingest_batch, ingest_from_directory
 
 
 def main(argv=None):
@@ -98,6 +99,18 @@ def main(argv=None):
     intake = sub.add_parser("intake", help="AI-assisted intake from prior year")
     intake.add_argument("return_id")
     intake.add_argument("--prior-docs", nargs="*", default=[], help="Prior year document IDs")
+
+    # ingest-batch
+    ib = sub.add_parser("ingest-batch", help="Ingest multiple documents at once")
+    ib.add_argument("files", nargs="+", help="File paths to ingest")
+    ib.add_argument("--taxpayer", required=True)
+    ib.add_argument("--year", type=int, required=True)
+
+    # ingest-dir
+    idir = sub.add_parser("ingest-dir", help="Ingest all documents from a directory")
+    idir.add_argument("directory")
+    idir.add_argument("--taxpayer", required=True)
+    idir.add_argument("--year", type=int, required=True)
 
     # web
     web = sub.add_parser("web", help="Start web app")
@@ -477,6 +490,22 @@ def main(argv=None):
             print(f"\nSuggested questions:")
             for q in questions:
                 print(f"  - {q}")
+
+    elif args.cmd == "ingest-batch":
+        results = ingest_batch(args.files, args.taxpayer, args.year)
+        for r in results:
+            if r.get("error"):
+                print(f"ERROR: {r['file']}: {r['error']}")
+            else:
+                print(f"OK: {r['file']} -> {r['type']} (doc: {r['doc_id']})")
+
+    elif args.cmd == "ingest-dir":
+        results = ingest_from_directory(args.directory, args.taxpayer, args.year)
+        for r in results:
+            if r.get("error"):
+                print(f"ERROR: {r.get('file', '')}: {r['error']}")
+            else:
+                print(f"OK: {r['file']} -> {r['type']} (doc: {r['doc_id']})")
 
     elif args.cmd == "web":
         import os

@@ -230,7 +230,7 @@ def get_state_info(state_code: str) -> dict | None:
     return STATE_TAX_DATA.get(state_code.upper())
 
 
-def calculate_state_tax(state_code: str, taxable_income: float, filing_status: str) -> dict:
+def calculate_state_tax(state_code: str, taxable_income: float, filing_status: str, itemized_deductions: float = 0.0) -> dict:
     """Calculate state income tax.
 
     Returns dict with: state, type, tax, brackets_used, notes
@@ -239,14 +239,26 @@ def calculate_state_tax(state_code: str, taxable_income: float, filing_status: s
     if not info:
         return {"state": state_code, "type": "unknown", "tax": 0.0, "error": "State not found"}
 
+    # Normalize filing status
+    fs_map = {"SINGLE": "single", "MFJ": "married_filing_jointly", "MFS": "married_filing_separately",
+              "HOH": "head_of_household", "single": "single", "married_filing_jointly": "married_filing_jointly",
+              "married_filing_separately": "married_filing_separately", "head_of_household": "head_of_household"}
+    filing_status = fs_map.get(filing_status, filing_status.lower())
+
     tax_type = info["type"]
     if tax_type == "none":
         return {"state": state_code, "name": info["name"], "type": "none", "tax": 0.0,
-                "notes": info.get("notes", "No state income tax")}
+                "deduction_type": "none", "deduction_used": 0.0, "notes": info.get("notes", "No state income tax")}
 
-    # Apply standard deduction
+    # Apply deduction (itemized if provided and greater than standard, else standard)
     std_ded = info.get("standard_deduction", {}).get(filing_status, 0)
-    state_taxable = max(0, taxable_income - std_ded)
+    if itemized_deductions > 0 and itemized_deductions > std_ded:
+        ded = itemized_deductions
+        ded_type = "itemized"
+    else:
+        ded = std_ded
+        ded_type = "standard"
+    state_taxable = max(0, taxable_income - ded)
 
     # Apply personal exemption
     exemption = info.get("personal_exemption", 0)
@@ -257,7 +269,7 @@ def calculate_state_tax(state_code: str, taxable_income: float, filing_status: s
         tax = state_taxable * rate
         return {"state": state_code, "name": info["name"], "type": "flat", "tax": round(tax, 2),
                 "rate": rate, "taxable_income": round(state_taxable, 2),
-                "standard_deduction": std_ded, "personal_exemption": exemption}
+                "standard_deduction": std_ded, "personal_exemption": exemption, "deduction_type": ded_type, "deduction_used": ded}
 
     if tax_type == "progressive":
         brackets = info["brackets"].get(filing_status, info["brackets"].get("single", []))
@@ -277,7 +289,7 @@ def calculate_state_tax(state_code: str, taxable_income: float, filing_status: s
         return {"state": state_code, "name": info["name"], "type": "progressive", "tax": round(tax, 2),
                 "taxable_income": round(state_taxable, 2),
                 "standard_deduction": std_ded, "personal_exemption": exemption,
-                "notes": info.get("notes", "")}
+                "deduction_type": ded_type, "deduction_used": ded, "notes": info.get("notes", "")}
 
     return {"state": state_code, "name": info["name"], "type": tax_type, "tax": 0.0, "error": "Unknown tax type"}
 
