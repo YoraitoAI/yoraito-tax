@@ -68,6 +68,15 @@ def ingest_batch(file_paths: list[str], taxpayer_id: str, year: int) -> list[dic
                 store.save_income_item(item)
                 income_created = True
 
+            if "total_dividends" in data and returns:
+                item = IncomeItem(
+                    id=str(uuid.uuid4())[:8], return_id=returns[0], type="dividends",
+                    source_doc_id=doc.id, amount=data["total_dividends"],
+                    description="Dividends from payer",
+                )
+                store.save_income_item(item)
+                income_created = True
+
             if "dividends" in data and returns:
                 item = IncomeItem(
                     id=str(uuid.uuid4())[:8], return_id=returns[0], type="dividends",

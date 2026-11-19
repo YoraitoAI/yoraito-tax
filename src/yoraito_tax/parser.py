@@ -40,46 +40,35 @@ def parse_w2(text: str) -> dict:
     """Extract fields from W-2 text."""
     import re
     data = {}
-    # Box 1: Wages
-    m = re.search(r'(?:box\s*1[^$]*?)\$?([\d,]+\.?\d*)', text, re.IGNORECASE)
-    if m:
-        data["wages"] = float(m.group(1).replace(",", ""))
-    # Box 2: Federal tax withheld
-    m = re.search(r'(?:box\s*2[^$]*?)\$?([\d,]+\.?\d*)', text, re.IGNORECASE)
-    if m:
-        data["federal_withheld"] = float(m.group(1).replace(",", ""))
-    # Box 3: Social Security wages
-    m = re.search(r'(?:box\s*3|social security wages)[:\s]*\$?([\d,]+\.?\d*)', text, re.IGNORECASE)
-    if m:
-        data["ss_wages"] = float(m.group(1).replace(",", ""))
-    # Box 4: Social Security tax withheld
-    m = re.search(r'(?:box\s*4|social security tax)[:\s]*\$?([\d,]+\.?\d*)', text, re.IGNORECASE)
-    if m:
-        data["ss_withheld"] = float(m.group(1).replace(",", ""))
-    # Box 5: Medicare wages
-    m = re.search(r'(?:box\s*5|medicare wages)[:\s]*\$?([\d,]+\.?\d*)', text, re.IGNORECASE)
-    if m:
-        data["medicare_wages"] = float(m.group(1).replace(",", ""))
-    # Box 6: Medicare tax withheld
-    m = re.search(r'(?:box\s*6|medicare tax)[:\s]*\$?([\d,]+\.?\d*)', text, re.IGNORECASE)
-    if m:
-        data["medicare_withheld"] = float(m.group(1).replace(",", ""))
-    # Box 16: State wages
-    m = re.search(r'(?:box\s*16|state wages)[:\s]*\$?([\d,]+\.?\d*)', text, re.IGNORECASE)
-    if m:
-        data["state_wages"] = float(m.group(1).replace(",", ""))
-    # Box 17: State tax withheld
-    m = re.search(r'(?:box\s*17|state.*withheld)[:\s]*\$?([\d,]+\.?\d*)', text, re.IGNORECASE)
-    if m:
-        data["state_withheld"] = float(m.group(1).replace(",", ""))
+    lines = text.split("\n")
+    # Look for $ amounts on lines containing box numbers
+    for line in lines:
+        ll = line.lower()
+        # Find dollar amounts in this line
+        amounts = re.findall(r'\$([\d,]+\.\d{2})', line)
+        if "box 1" in ll and "wage" in ll and amounts:
+            data["wages"] = float(amounts[0].replace(",", ""))
+        if "box 2" in ll and "federal" in ll and amounts:
+            data["federal_withheld"] = float(amounts[0].replace(",", ""))
+        if "box 3" in ll and "social security wage" in ll and amounts:
+            data["ss_wages"] = float(amounts[0].replace(",", ""))
+        if "box 4" in ll and "social security tax" in ll and amounts:
+            data["ss_withheld"] = float(amounts[0].replace(",", ""))
+        if "box 5" in ll and "medicare wage" in ll and amounts:
+            data["medicare_wages"] = float(amounts[0].replace(",", ""))
+        if "box 6" in ll and "medicare tax" in ll and amounts:
+            data["medicare_withheld"] = float(amounts[0].replace(",", ""))
+        if "box 16" in ll and "state wage" in ll and amounts:
+            data["state_wages"] = float(amounts[0].replace(",", ""))
+        if "box 17" in ll and "state" in ll and "tax" in ll and amounts:
+            data["state_withheld"] = float(amounts[0].replace(",", ""))
     # Employer name
-    m = re.search(r'(?:employer|company)[:\s]*([A-Za-z0-9 ,.&\'-]+)', text, re.IGNORECASE)
-    if m:
-        data["employer"] = m.group(1).strip()
-    # Employer EIN
-    m = re.search(r'(?:ein|employer identification)[:\s]*(\d{2}-?\d{7})', text, re.IGNORECASE)
-    if m:
-        data["employer_ein"] = m.group(1)
+    for line in lines:
+        if "employer:" in line.lower():
+            data["employer"] = line.split(":", 1)[-1].strip()
+        m = re.search(r'(?:ein|employer identification)[:\s]*(\d{2}-?\d{7})', line, re.IGNORECASE)
+        if m:
+            data["employer_ein"] = m.group(1)
     return data
 
 
@@ -87,21 +76,21 @@ def parse_1099_int(text: str) -> dict:
     """Extract fields from 1099-INT text."""
     import re
     data = {}
-    m = re.search(r'(?:box\s*1[^$]*?)\$?([\d,]+\.?\d*)', text, re.IGNORECASE)
-    if m:
-        data["interest"] = float(m.group(1).replace(",", ""))
-    m = re.search(r'(?:box\s*2|early withdrawal)[:\s]*\$?([\d,]+\.?\d*)', text, re.IGNORECASE)
-    if m:
-        data["early_withdrawal_penalty"] = float(m.group(1).replace(",", ""))
-    m = re.search(r'(?:box\s*3|interest on.*bonds)[:\s]*\$?([\d,]+\.?\d*)', text, re.IGNORECASE)
-    if m:
-        data["us_bond_interest"] = float(m.group(1).replace(",", ""))
-    m = re.search(r'(?:box\s*4[^$]*?)\$?([\d,]+\.?\d*)', text, re.IGNORECASE)
-    if m:
-        data["federal_withheld"] = float(m.group(1).replace(",", ""))
-    m = re.search(r'(?:payer)[:\s]*([A-Za-z0-9 ,.&\'-]+)', text, re.IGNORECASE)
-    if m:
-        data["payer"] = m.group(1).strip()
+    lines = text.split("\n")
+    for line in lines:
+        ll = line.lower()
+        amounts = re.findall(r'\$([\d,]+\.\d{2})', line)
+        if "box 1" in ll and "interest" in ll and amounts:
+            data["interest"] = float(amounts[0].replace(",", ""))
+        if "box 2" in ll and "early withdrawal" in ll and amounts:
+            data["early_withdrawal_penalty"] = float(amounts[0].replace(",", ""))
+        if "box 3" in ll and "bonds" in ll and amounts:
+            data["us_bond_interest"] = float(amounts[0].replace(",", ""))
+        if "box 4" in ll and "federal" in ll and amounts:
+            data["federal_withheld"] = float(amounts[0].replace(",", ""))
+    for line in lines:
+        if "payer:" in line.lower():
+            data["payer"] = line.split(":", 1)[-1].strip()
     return data
 
 
@@ -109,18 +98,18 @@ def parse_1099_div(text: str) -> dict:
     """Extract fields from 1099-DIV text."""
     import re
     data = {}
-    m = re.search(r'(?:box\s*1a|total.*dividends)[:\s]*\$?([\d,]+\.?\d*)', text, re.IGNORECASE)
-    if m:
-        data["total_dividends"] = float(m.group(1).replace(",", ""))
-    m = re.search(r'(?:box\s*1b|qualified.*dividends)[:\s]*\$?([\d,]+\.?\d*)', text, re.IGNORECASE)
-    if m:
-        data["qualified_dividends"] = float(m.group(1).replace(",", ""))
-    m = re.search(r'(?:box\s*2a|total.*capital gain)[:\s]*\$?([\d,]+\.?\d*)', text, re.IGNORECASE)
-    if m:
-        data["capital_gain_distributions"] = float(m.group(1).replace(",", ""))
-    m = re.search(r'(?:box\s*4[^$]*?)\$?([\d,]+\.?\d*)', text, re.IGNORECASE)
-    if m:
-        data["federal_withheld"] = float(m.group(1).replace(",", ""))
+    lines = text.split("\n")
+    for line in lines:
+        ll = line.lower()
+        amounts = re.findall(r'\$([\d,]+\.\d{2})', line)
+        if "box 1a" in ll and ("ordinary" in ll or "total" in ll or "dividend" in ll) and amounts:
+            data["total_dividends"] = float(amounts[0].replace(",", ""))
+        if "box 1b" in ll and "qualified" in ll and amounts:
+            data["qualified_dividends"] = float(amounts[0].replace(",", ""))
+        if "box 2a" in ll and "capital gain" in ll and amounts:
+            data["capital_gain_distributions"] = float(amounts[0].replace(",", ""))
+        if "box 4" in ll and "federal" in ll and amounts:
+            data["federal_withheld"] = float(amounts[0].replace(",", ""))
     return data
 
 
