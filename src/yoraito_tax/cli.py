@@ -15,6 +15,7 @@ from .workpapers import build_checklist, match_documents, detect_wrong_year_docu
 from .intake import read_prior_year_return, build_intake_checklist, get_intake_questions
 from .batch_ingest import ingest_batch, ingest_from_directory
 from .efile import prepare_efile_package, validate_efile_eligibility, generate_efile_xml
+from .tax_data import check_for_updates, validate_tax_data, get_update_instructions, list_supported_years
 
 
 def main(argv=None):
@@ -118,6 +119,12 @@ def main(argv=None):
     ef.add_argument("return_id")
     ef.add_argument("--validate", action="store_true", help="Validate eligibility only")
     ef.add_argument("--xml", action="store_true", help="Generate MeF XML")
+
+    # tax-data
+    td = sub.add_parser("tax-data", help="Tax data management")
+    td.add_argument("--check-updates", action="store_true", help="Check if tax data needs updating")
+    td.add_argument("--validate", type=int, help="Validate tax data for a year")
+    td.add_argument("--instructions", action="store_true", help="Show update instructions")
 
     # web
     web = sub.add_parser("web", help="Start web app")
@@ -532,6 +539,18 @@ def main(argv=None):
             result = prepare_efile_package(args.return_id)
         if result:
             print(json.dumps(result, indent=2))
+
+    elif args.cmd == "tax-data":
+        if args.check_updates:
+            result = check_for_updates()
+            print(json.dumps(result, indent=2))
+        elif args.validate:
+            result = validate_tax_data(args.validate)
+            print(json.dumps(result, indent=2))
+        elif args.instructions:
+            print(get_update_instructions())
+        else:
+            print(f"Supported years: {list_supported_years()}")
 
     elif args.cmd == "web":
         import os

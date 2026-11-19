@@ -319,6 +319,21 @@ def tax_generate_efile_xml(return_id: str) -> str:
 
 
 
+@mcp.tool()
+def tax_check_updates() -> str:
+    """Check if tax data needs updating for the current year."""
+    from yoraito_tax.tax_data import check_for_updates
+    return json.dumps(check_for_updates(), indent=2)
+
+
+@mcp.tool()
+def tax_update_instructions() -> str:
+    """Get instructions for updating tax data for a new year."""
+    from yoraito_tax.tax_data import get_update_instructions
+    return get_update_instructions()
+
+
+
 def main():
     mcp.run(transport="stdio")
 
