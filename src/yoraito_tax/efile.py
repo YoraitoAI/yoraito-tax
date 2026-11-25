@@ -124,14 +124,15 @@ def generate_efile_xml(return_id: str) -> str:
     if "error" in package:
         return json.dumps(package)
 
-    # Generate a simplified XML structure
+    # Generate a simplified XML structure. Every value is escaped: a name such as "O'Brien & <Co>" stays text.
+    from .safety import xml_text
     xml = f"""<?xml version="1.0" encoding="UTF-8"?>
 <Return xmlns="http://www.irs.gov/efile" returnVersion="2025v5.0">
   <ReturnHeader>
     <Taxpayer>
-      <TaxpayerName>{package['taxpayer']['name']}</TaxpayerName>
+      <TaxpayerName>{xml_text(package['taxpayer']['name'])}</TaxpayerName>
     </Taxpayer>
-    <FilingStatus>{package['filing_status']}</FilingStatus>
+    <FilingStatus>{xml_text(package['filing_status'])}</FilingStatus>
   </ReturnHeader>
   <ReturnData>
     <Form1040>

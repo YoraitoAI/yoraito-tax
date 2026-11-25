@@ -76,12 +76,11 @@ def create_return(taxpayer_id: str = Form(...), year: int = Form(...), filing_st
 @app.post("/api/ingest")
 def ingest_document(file: UploadFile = File(...), taxpayer_id: str = Form(...), year: int = Form(...),
                     accept_proposals: bool = Form(False)):
-    import tempfile
-    import uuid
-    folder = Path(tempfile.mkdtemp(prefix="yoraito-tax-"))
-    suffix = Path(file.filename or "").suffix.lower()
-    path = folder / f"{uuid.uuid4().hex}{suffix if suffix in ('.pdf', '.csv') else '.pdf'}"
-    path.write_bytes(file.file.read())
+    from yoraito_tax.safety import UploadRefused, save_upload
+    try:
+        path = save_upload(file.file, file.filename)
+    except UploadRefused as refused:
+        raise HTTPException(status_code=refused.status, detail=str(refused)) from None
     from yoraito_tax.returns import ingest_document as ingest
     store = TaxStore()
     try:
@@ -121,12 +120,13 @@ def review_document_endpoint(doc_id: str, payload: dict = Body(default={})):
 
 @app.post("/api/ingest/batch")
 def ingest_batch_endpoint(files: list[UploadFile] = File(...), taxpayer_id: str = Form(...), year: int = Form(...)):
-    import tempfile, os
+    from yoraito_tax.safety import UploadRefused, save_upload
     paths = []
     for f in files:
-        tmp = Path(tempfile.gettempdir()) / (f.filename or "doc.pdf")
-        tmp.write_bytes(f.file.read())
-        paths.append(str(tmp))
+        try:
+            paths.append(str(save_upload(f.file, f.filename)))
+        except UploadRefused as refused:
+            raise HTTPException(status_code=refused.status, detail=f"{f.filename}: {refused}") from None
     from yoraito_tax.batch_ingest import ingest_batch
     results = ingest_batch(paths, taxpayer_id, year)
     return JSONResponse(content={"results": results, "count": len(results)})
@@ -134,8 +134,13 @@ def ingest_batch_endpoint(files: list[UploadFile] = File(...), taxpayer_id: str 
 
 @app.post("/api/ingest/directory")
 def ingest_directory_endpoint(directory: str = Form(...), taxpayer_id: str = Form(...), year: int = Form(...)):
+    from yoraito_tax.safety import authorised_folder
+    try:
+        folder = authorised_folder(directory)
+    except PermissionError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from None
     from yoraito_tax.batch_ingest import ingest_from_directory
-    results = ingest_from_directory(directory, taxpayer_id, year)
+    results = ingest_from_directory(str(folder), taxpayer_id, year)
     return JSONResponse(content={"results": results, "count": len(results)})
 
 
@@ -350,11 +355,54 @@ def health():
     return {"status": "ok", "port": int(os.environ.get("YORAITO_PORT", DEFAULT_PORT))}
 
 
+INSTALL_KEY_APP = "yoraito-tax"
+
+
+@app.get("/login")
+def login(key: str = ""):
+    """The browser's way in: the install key once (in the address the CLI opens), then a session cookie derived from
+    it (HttpOnly, SameSite=Strict) and a redirect, so the key leaves the address bar."""
+    from fastapi.responses import RedirectResponse
+    from yoraito_core import installkey
+    expected = getattr(app.state, "install_key", None)
+    if not expected or not installkey.matches(expected, key):
+        raise HTTPException(status_code=401, detail="Open the address that `yoraito-tax web` printed.")
+    response = RedirectResponse("/", status_code=303)
+    response.set_cookie(installkey.SESSION_COOKIE, installkey.browser_session_token(expected), httponly=True,
+                        samesite="strict", path="/")
+    return response
+
+
+def install_key() -> str:
+    """The per-install key: YORAITO_TAX_INSTALL_KEY, else the OS keychain (created on first use)."""
+    if os.environ.get("YORAITO_TAX_INSTALL_KEY"):
+        return os.environ["YORAITO_TAX_INSTALL_KEY"]
+    from yoraito_core import installkey
+    from yoraito_core.secretstore import KeyringSecretStore
+    return installkey.load_or_create(KeyringSecretStore(), INSTALL_KEY_APP)
+
+
+def create_app(port: int, key: str | None = None):
+    """The web app behind yoraito-core's LocalGuard: only this machine's loopback Host, only its own Origin, and the
+    install key (header) or the browser session cookie on every route except /api/health and /login."""
+    from yoraito_core.localapi import LocalGuard
+    key = key or install_key()
+    app.state.install_key = key
+    return LocalGuard(app, port=port, install_key=lambda: key, open_paths=("/api/health", "/login"))
+
+
 def main():
     import uvicorn
+    import webbrowser
     port = int(os.environ.get("YORAITO_PORT", DEFAULT_PORT))
-    print(f"Starting yoraito-tax web app on http://localhost:{port}")
-    uvicorn.run(app, host="127.0.0.1", port=port)
+    key = install_key()
+    address = f"http://127.0.0.1:{port}/login?key={key}"
+    print(f"Starting yoraito-tax web app. Open: {address}")
+    try:
+        webbrowser.open(address)
+    except Exception:
+        pass
+    uvicorn.run(create_app(port, key), host="127.0.0.1", port=port)
 
 
 if __name__ == "__main__":

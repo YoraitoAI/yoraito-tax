@@ -141,7 +141,7 @@ def test_the_web_upload_never_reads_a_server_path(tmp_path, no_model):
     _taxpayer(store, "8")
     store.close()
     with open(w2, "rb") as f:
-        done = TestClient(app).post("/api/ingest", files={"file": ("../../etc/passwd", f, "application/pdf")},
+        done = TestClient(app).post("/api/ingest", files={"file": ("../../etc/passwd.pdf", f, "application/pdf")},
                                     data={"taxpayer_id": "8", "year": "2025"}).json()
     assert done["values"]["wages"]["value"] == 82000.0                 # read from the uploaded bytes
     store = TaxStore()

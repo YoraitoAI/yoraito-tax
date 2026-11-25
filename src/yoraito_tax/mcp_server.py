@@ -286,9 +286,14 @@ def tax_ingest_batch(file_paths: list[str], taxpayer_id: str, year: int) -> str:
 
 @mcp.tool()
 def tax_ingest_directory(directory: str, taxpayer_id: str, year: int) -> str:
-    """Ingest all PDF/CSV documents from a directory."""
+    """Ingest all PDF/CSV documents from a directory: the app's inbox or a folder listed in YORAITO_TAX_INGEST_DIRS."""
+    from yoraito_tax.safety import authorised_folder
+    try:
+        folder = authorised_folder(directory)
+    except PermissionError as error:
+        return json.dumps({"error": str(error)})
     from yoraito_tax.batch_ingest import ingest_from_directory
-    results = ingest_from_directory(directory, taxpayer_id, year)
+    results = ingest_from_directory(str(folder), taxpayer_id, year)
     return json.dumps({"results": results, "count": len(results)}, indent=2)
 
 
