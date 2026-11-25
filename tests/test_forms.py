@@ -217,9 +217,9 @@ def test_the_return_file_has_the_schedules_behind_the_1040(tmp_path):
     _, form = _schedules_return()
     done = fill_1040(form, {"first_name": "Rowan", "last_name": "Example", "ssn": "400001111", "digital_assets": False},
                      str(tmp_path / "return.pdf"))
-    assert done["forms"] == ["1040", "schedule_1", "schedule_2", "schedule_c", "schedule_se", "form_8995"]
+    assert done["forms"] == ["1040", "schedule_1", "schedule_2", "schedule_c", "schedule_se", "form_6251", "form_8995"]
     reader = PdfReader(done["path"])
-    assert len(reader.pages) == 11
+    assert len(reader.pages) == 13
     values = {k: v.get("/V") for k, v in reader.get_fields().items()}
     assert values["Schedule1_topmostSubform[0].Page1[0].f1_07[0]"] == "12,000"        # Schedule 1 line 3
     assert values["Schedule1_topmostSubform[0].Page1[0].f1_01[0]"] == "Rowan Example"
@@ -455,3 +455,59 @@ def test_credit_forms_in_the_return_file(tmp_path):
     assert values["Form8880_topmostSubform[0].Page1[0].f1_17[0]"] == "1"     # x 0.1: HoH AGI about 45,576
     assert values["Form8995_topmostSubform[0].Page1[0].Table[0].Row1i[0].f1_03[0]"] == "Rowan Edits"
     assert values["Form8995_topmostSubform[0].Page1[0].Table[0].Row1i[0].f1_04[0]"] == "400-00-1111"
+
+
+
+def test_forms_8959_and_8960_for_high_income():
+    items = [{"type": "wages", "amount": 260000}, {"type": "interest", "amount": 20000}]
+    form = form_1040(calculate_full_return("single", items, [], [], tax_year=2025), items)
+    m = _amounts(form, "form_8959")
+    assert {k: m[k] for k in ("1", "4", "5", "6", "7", "18")} == \
+        {"1": 260000, "4": 260000, "5": 200000, "6": 60000, "7": 540, "18": 540}          # 0.9% x 60,000
+    n = _amounts(form, "form_8960")
+    assert {k: n[k] for k in ("1", "8", "12", "13", "14", "15", "16", "17")} == \
+        {"1": 20000, "8": 20000, "12": 20000, "13": 280000, "14": 200000, "15": 80000, "16": 20000, "17": 760}
+    s2 = _amounts(form, "schedule_2")
+    assert (s2["11"], s2["12"], s2["21"]) == (540, 760, 1300)
+    assert any("Part V" in note for note in form["schedules"]["form_8959"]["to_complete"])
+
+
+def test_form_8959_part_ii_for_self_employment_over_the_wage_gap():
+    items = [{"type": "wages", "amount": 180000}, {"type": "self_employment", "amount": 50000}]
+    form = form_1040(calculate_full_return("single", items, [], [], tax_year=2025), items)
+    m = _amounts(form, "form_8959")
+    # SE earnings 50,000 x 92.35% = 46,175; the wages leave 20,000 of the $200,000 threshold; 0.9% x 26,175 = 236
+    assert {k: m[k] for k in ("8", "9", "10", "11", "12", "13", "18")} == \
+        {"8": 46175, "9": 200000, "10": 180000, "11": 20000, "12": 26175, "13": 236, "18": 236}
+
+
+def test_form_6251_for_an_iso_exercise():
+    items = [{"type": "wages", "amount": 150000}]
+    form = form_1040(calculate_full_return("single", items, [], [], tax_year=2025, iso_exercise_spread=200000), items)
+    a = _amounts(form, "form_6251")
+    assert {k: a[k] for k in ("1a", "1b", "2a", "2i", "4", "5", "6", "7", "9", "10", "11")} == \
+        {"1a": 15750, "1b": 134250, "2a": 15750, "2i": 200000, "4": 350000, "5": 88100, "6": 261900, "7": 68550,
+         "9": 68550, "10": 25067, "11": 43483}
+    assert form["schedules"]["schedule_2"]["lines"]["2"]["amount"] == 43483 == form["lines"]["17"]["amount"]
+
+
+def test_form_6251_part_iii_matches_the_calculation():
+    items = [{"type": "wages", "amount": 40000}]
+    result = calculate_full_return("single", items, [], [], tax_year=2025, long_term_gains=30000,
+                                   iso_exercise_spread=200000)
+    a = _amounts(form_1040(result, items), "form_6251")
+    # ordinary 40,000 - 15,750 = 24,250 leaves 24,100 of the 0% band; the rest of the gain at 15%
+    assert (a["13"], a["20"], a["21"], a["23"], a["30"]) == (30000, 24250, 24100, 24100, 5900)
+    assert a["7"] == a["40"] == min(a["38"], a["39"])
+    assert abs(a["11"] - result["amt"]["amt"]) <= 2
+
+
+def test_amt_adds_back_the_seniors_deduction():
+    items = [{"type": "wages", "amount": 70000}]
+    result = calculate_full_return("single", items, [], [], tax_year=2025, age_65_plus=True, iso_exercise_spread=150000)
+    form = form_1040(result, items)
+    a = _amounts(form, "form_6251")
+    seniors = form["schedules"]["schedule_1a"]["lines"]["37"]["amount"]
+    assert seniors == 6000
+    assert a["1a"] == form["lines"]["14"]["amount"] - seniors and a["1b"] == form["lines"]["11b"]["amount"] - a["1a"]
+    assert abs(a["4"] - result["amt"]["amti"]) <= 1          # the calculator adds the $6,000 back too

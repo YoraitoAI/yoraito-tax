@@ -245,18 +245,21 @@ def qualified_business_income_deduction(qbi: float, taxable_income_before_qbi: f
 def alternative_minimum_tax(taxable_income: float, regular_tax: float, filing_status: str, tax_year: int = DEFAULT_TAX_YEAR,
                             itemized_taxes: float = 0.0, standard_deduction_taken: float = 0.0, iso_spread: float = 0.0,
                             private_activity_bond_interest: float = 0.0, other_adjustments: float = 0.0,
-                            capital_gain_income: float = 0.0) -> dict:
+                            capital_gain_income: float = 0.0, seniors_deduction: float = 0.0) -> dict:
     """Form 6251. AMTI is taxable income plus the taxes deducted on Schedule A (or the standard deduction when not
     itemizing), the bargain element of incentive stock options exercised and held, private activity bond interest and
     any other adjustments. The exemption is reduced by the year's rate (25% for 2025, 50% from 2026) of AMTI over the
     phase-out start. The tentative minimum tax is 26% up to the year's breakpoint and 28% above, with qualified dividends
     and net capital gain (capital_gain_income, the worksheet's line 4) at 0%, 15% and 20% as in Part III: the 0% and 15%
     bands are measured from the ordinary income of the regular-tax return, not from AMTI. AMT is the excess over the
-    regular tax. The Schedule 1-A deductions are not added back; the MFS add-back for very high AMTI, the 25% rate on
+    regular tax. Of the Schedule 1-A deductions only the seniors deduction is added back (2025 Form 6251 line 1a);
+    tips, overtime and car loan interest stay deducted. The MFS add-back for very high AMTI, the 25% rate on
     unrecaptured section 1250 gain and the AMT foreign tax credit are not computed."""
     data = year_data(tax_year)["amt"]
     key = "unmarried" if filing_status in ("single", "head_of_household") else filing_status
-    amti = taxable_income + itemized_taxes + standard_deduction_taken + iso_spread + private_activity_bond_interest + other_adjustments
+    # Form 6251 line 1a takes only the Schedule 1-A seniors deduction (line 37) back out of 1040 line 14
+    amti = (taxable_income + itemized_taxes + standard_deduction_taken + iso_spread + private_activity_bond_interest
+            + other_adjustments + seniors_deduction)
     start = by_status(data["phaseout_start"], key)
     exemption = max(0.0, by_status(data["exemption"], key) - float(data["phaseout_rate"]) * max(0.0, amti - start))
     excess = max(0.0, amti - exemption)
@@ -692,7 +695,8 @@ def calculate_full_return(
         itemized_taxes=itemized["salt"] if use_itemized else 0.0,
         standard_deduction_taken=deduction_amount if not use_itemized and use_standard else 0.0,
         iso_spread=iso_exercise_spread, private_activity_bond_interest=private_activity_bond_interest,
-        capital_gain_income=cap_gains["net_capital_gain"] + qualified_dividends)
+        capital_gain_income=cap_gains["net_capital_gain"] + qualified_dividends,
+        seniors_deduction=schedule_1a_result["seniors"])
     amt = amt_result["amt"]
     if amt > 0:
         calculations.append({"line": "17", "description": "Alternative minimum tax (Form 6251)", "amount": amt})
@@ -824,6 +828,7 @@ def calculate_full_return(
         "schedule_se": schedule_se_result if se_income else None,
         "medicare_wages": medicare_wages, "net_investment_income": net_investment_income,
         "rental_net": rental_net,
+        "amt_inputs": {"iso_spread": iso_exercise_spread, "private_activity_bond_interest": private_activity_bond_interest},
         "dependent_counts": {"qualifying_children": num_qualifying_children, "other_dependents": num_dependents},
         "savers_inputs": {"you": retirement_contributions, "spouse": spouse_retirement_contributions},
         "schedule_c": se_result if se_gross_receipts > 0 else None,
