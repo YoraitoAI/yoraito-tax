@@ -46,6 +46,12 @@ _NOT_INDEXED = {
     "capital_loss_limit": {MFS: 1500, "other": 3000},
 }
 
+# § 25A: education credits (not indexed since 2021): AOTC 100% of the first $2,000 and 25% of the next $2,000 per
+# student, 40% refundable; lifetime learning 20% of up to $10,000 per return; both phased out over MAGI ranges.
+_EDUCATION = {"aotc_first": 2000, "aotc_second": 2000, "aotc_second_rate": "0.25", "aotc_refundable_rate": "0.40",
+              "llc_rate": "0.20", "llc_max_expenses": 10000,
+              "phaseout": {MFJ: [160000, 180000], "other": [80000, 90000]}}
+
 # P.L. 119-21: Schedule 1-A deductions for 2025 through 2028 (not indexed).
 _SCHEDULE_1A = {
     "qualified_tips": {"max": 25000, "phaseout_start": {MFJ: 300000, "other": 150000}, "reduce_per_1000": 100},
@@ -113,6 +119,10 @@ TAX_YEAR_DATA: dict[int, dict[str, Any]] = {
         "student_loan_interest": {"max": 2500, "phaseout": {"joint": [170000, 200000], "other": [85000, 100000]}},  # § 2.30
         "educator_expenses": 300,            # Rev. Proc. 2024-40 § 2.13
         "hsa": {"self": 4300, "family": 8550, "catch_up_55": 1000},          # Rev. Proc. 2024-25
+        # Notice 2024-80: Saver's Credit AGI limits for the 50%, 20% and 10% rates (§ 25B(b)); $2,000 per person.
+        "savers_credit": {"limits": {MFJ: [47500, 51000, 79000], HOH: [35625, 38250, 59250], "other": [23750, 25500, 39500]},
+                          "rates": ["0.50", "0.20", "0.10"], "max_contribution": 2000},
+        "education": _EDUCATION,
         "ira": {"limit": 7000, "catch_up_50": 1000},                         # Notice 2024-80
         "kiddie_tax_unearned": 1350,         # § 2.02
         "schedule_1a": _SCHEDULE_1A,
@@ -167,6 +177,10 @@ TAX_YEAR_DATA: dict[int, dict[str, Any]] = {
         "student_loan_interest": {"max": 2500, "phaseout": {"joint": [175000, 205000], "other": [85000, 100000]}},  # § 4.29
         "educator_expenses": 350,            # § 4.12
         "hsa": {"self": 4400, "family": 8750, "catch_up_55": 1000},          # Rev. Proc. 2025-19
+        # Notice 2025-67.
+        "savers_credit": {"limits": {MFJ: [48500, 52500, 80500], HOH: [36375, 39375, 60375], "other": [24250, 26250, 40250]},
+                          "rates": ["0.50", "0.20", "0.10"], "max_contribution": 2000},
+        "education": _EDUCATION,
         "ira": {"limit": 7500, "catch_up_50": 1100},                         # Notice 2025-67
         "kiddie_tax_unearned": 1350,         # § 4.02
         "schedule_1a": _SCHEDULE_1A,

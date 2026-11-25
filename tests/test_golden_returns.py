@@ -35,6 +35,8 @@ class Case:
     children: int = 0               # qualifying children under 17 who also qualify for EITC
     salt: float = 0.0               # Schedule A
     mortgage_interest: float = 0.0
+    iso_spread: float = 0.0         # Form 3921: fair market value less exercise price, shares held at year end
+    aotc_students: list = field(default_factory=list)   # Form 1098-T qualified expenses per AOTC student
     expected: dict = field(default_factory=dict)   # 1040 line -> amount
     wrong: dict = field(default_factory=dict)      # 1040 line -> finding the calculator fails on
 
@@ -58,10 +60,11 @@ def run(case: Case) -> dict:
         short_term_gains=max(case.short_term, 0), short_term_losses=max(-case.short_term, 0),
         se_gross_receipts=case.schedule_c_profit, use_itemized=bool(case.salt or case.mortgage_interest),
         use_standard=not (case.salt or case.mortgage_interest), salt=case.salt, mortgage_interest=case.mortgage_interest,
+        iso_exercise_spread=case.iso_spread, aotc_expenses=case.aotc_students,
     )
     owed = -r["refund_or_owed"]
     return {"9 total income": r["total_income"], "11 AGI": r["agi"], "15 taxable income": r["taxable_income"],
-            "16 tax": r["federal_tax"], "24 total tax": r["total_tax"], "33 payments": r["total_payments"],
+            "16 tax": r["federal_tax"], "17 AMT": r["amt"]["amt"], "24 total tax": r["total_tax"], "33 payments": r["total_payments"],
             "34 refund": max(-owed, 0), "37 owed": max(owed, 0)}
 
 
@@ -132,6 +135,22 @@ CASES = [
         "9 total income": 15000, "11 AGI": 15000, "15 taxable income": 0, "16 tax": 0, "24 total tax": 0,
         # 664 - 7.65% x (15,000 - 10,860) = 347.29; the EIC table gives about the same
         "33 payments": 347, "34 refund": 347},
+        wrong={}),
+    Case("AMT on an incentive stock option exercise", 2025, "single", wages=150000, iso_spread=200000, expected={
+        "15 taxable income": 134250,
+        "16 tax": 25067,                      # worksheet: 17,651 + 24% x 30,900
+        # Form 6251: AMTI 134,250 + 15,750 + 200,000 = 350,000; exemption 88,100; 28% x 261,900 - 4,782 = 68,550
+        "17 AMT": 43483,
+        "24 total tax": 68550, "37 owed": 68550},
+        wrong={}),
+    Case("American opportunity credit before the child tax credit", 2025, "married_filing_jointly", wages=120000,
+         withheld=9000, children=1, aotc_students=[4000], expected={
+        "15 taxable income": 88500,           # 120,000 - 31,500
+        "16 tax": 10146,                      # Tax Table on 88,525: 2,385 + 12% x 64,675
+        # Schedule 3: AOTC 2,500, 60% nonrefundable = 1,500; then the child tax credit 2,200
+        "24 total tax": 6446,
+        "33 payments": 10000,                 # withholding 9,000 + refundable AOTC 1,000 (line 29)
+        "34 refund": 3554},
         wrong={}),
 ]
 

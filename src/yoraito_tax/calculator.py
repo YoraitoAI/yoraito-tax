@@ -242,6 +242,77 @@ def qualified_business_income_deduction(qbi: float, taxable_income_before_qbi: f
             "deduction": round(deduction, 2)}
 
 
+def alternative_minimum_tax(taxable_income: float, regular_tax: float, filing_status: str, tax_year: int = DEFAULT_TAX_YEAR,
+                            itemized_taxes: float = 0.0, standard_deduction_taken: float = 0.0, iso_spread: float = 0.0,
+                            private_activity_bond_interest: float = 0.0, other_adjustments: float = 0.0,
+                            capital_gain_income: float = 0.0) -> dict:
+    """Form 6251. AMTI is taxable income plus the taxes deducted on Schedule A (or the standard deduction when not
+    itemizing), the bargain element of incentive stock options exercised and held, private activity bond interest and
+    any other adjustments. The exemption is reduced by the year's rate (25% for 2025, 50% from 2026) of AMTI over the
+    phase-out start. The tentative minimum tax is 26% up to the year's breakpoint and 28% above, with qualified dividends
+    and net capital gain (capital_gain_income, the worksheet's line 4) at 0%, 15% and 20% as in Part III: the 0% and 15%
+    bands are measured from the ordinary income of the regular-tax return, not from AMTI. AMT is the excess over the
+    regular tax. The Schedule 1-A deductions are not added back; the MFS add-back for very high AMTI, the 25% rate on
+    unrecaptured section 1250 gain and the AMT foreign tax credit are not computed."""
+    data = year_data(tax_year)["amt"]
+    key = "unmarried" if filing_status in ("single", "head_of_household") else filing_status
+    amti = taxable_income + itemized_taxes + standard_deduction_taken + iso_spread + private_activity_bond_interest + other_adjustments
+    start = by_status(data["phaseout_start"], key)
+    exemption = max(0.0, by_status(data["exemption"], key) - float(data["phaseout_rate"]) * max(0.0, amti - start))
+    excess = max(0.0, amti - exemption)
+    breakpoint = by_status(data["rate_28_above"], filing_status)
+
+    def at_26_28(amount):
+        return 0.26 * amount if amount <= breakpoint else 0.28 * amount - 0.02 * breakpoint
+
+    tentative = at_26_28(excess)
+    if capital_gain_income > 0 and excess > 0:
+        gains = min(capital_gain_income, excess)                                        # line 22
+        ordinary = excess - gains                                                       # line 17
+        regular_ordinary = max(0.0, taxable_income - min(capital_gain_income, taxable_income))  # worksheet line 5
+        zero_max, fifteen_max = by_status(year_data(tax_year)["capital_gains"], filing_status)
+        at_0 = min(gains, max(0.0, zero_max - regular_ordinary))                       # line 23
+        at_15 = min(gains - at_0, max(0.0, fifteen_max - max(zero_max, regular_ordinary)))  # lines 26 to 31
+        at_20 = gains - at_0 - at_15
+        tentative = min(tentative, at_26_28(ordinary) + 0.15 * at_15 + 0.20 * at_20)
+    amt = max(0.0, tentative - regular_tax)
+    return {"amti": round(amti, 2), "exemption": round(exemption, 2), "tentative_minimum_tax": round(tentative, 2),
+            "amt": round(amt, 2)}
+
+
+def education_credits(aotc_expenses: list | None, llc_expenses: float, magi: float, filing_status: str,
+                      tax_year: int = DEFAULT_TAX_YEAR) -> dict:
+    """Form 8863: the American opportunity credit per eligible student (100% of the first $2,000 and 25% of the next
+    $2,000, 40% refundable) and the lifetime learning credit (20% of up to $10,000 a return), both reduced across the
+    MAGI range. None when married filing separately. The student's eligibility (first four years, half-time, no felony
+    drug conviction) is the preparer's to confirm."""
+    data = year_data(tax_year)["education"]
+    if filing_status == "married_filing_separately":
+        return {"aotc": 0.0, "aotc_refundable": 0.0, "aotc_nonrefundable": 0.0, "llc": 0.0, "nonrefundable": 0.0}
+    second_rate = float(data["aotc_second_rate"])
+    aotc = sum(min(max(e, 0.0), data["aotc_first"]) + second_rate * min(max(e - data["aotc_first"], 0.0), data["aotc_second"])
+               for e in (aotc_expenses or []))
+    llc = float(data["llc_rate"]) * min(max(llc_expenses, 0.0), data["llc_max_expenses"])
+    low, high = by_status(data["phaseout"], filing_status)
+    share = 1.0 if magi <= low else max(0.0, (high - magi) / (high - low))
+    aotc, llc = aotc * share, llc * share
+    refundable = aotc * float(data["aotc_refundable_rate"])
+    return {"aotc": round(aotc, 2), "aotc_refundable": round(refundable, 2), "aotc_nonrefundable": round(aotc - refundable, 2),
+            "llc": round(llc, 2), "nonrefundable": round(aotc - refundable + llc, 2)}
+
+
+def savers_credit(contributions: float, spouse_contributions: float, agi: float, filing_status: str,
+                  tax_year: int = DEFAULT_TAX_YEAR) -> float:
+    """Form 8880: 50%, 20% or 10% of up to $2,000 of retirement contributions per person, by AGI. The age, student
+    and dependent tests, and distributions that reduce the contributions, are the preparer's to apply."""
+    data = year_data(tax_year)["savers_credit"]
+    limits = by_status(data["limits"], filing_status)
+    rate = next((float(r) for limit, r in zip(limits, data["rates"]) if agi <= limit), 0.0)
+    cap = data["max_contribution"]
+    eligible = min(max(contributions, 0.0), cap) + (min(max(spouse_contributions, 0.0), cap) if filing_status == "married_filing_jointly" else 0.0)
+    return round(eligible * rate, 2)
+
+
 def calculate_effective_rate(total_tax: float, total_income: float) -> float:
     """Calculate effective tax rate."""
     if total_income == 0:
@@ -380,6 +451,13 @@ def calculate_full_return(
     rental_expenses: float = 0.0,
     # Itemized vs standard
     use_itemized: bool = False,
+    # Form 6251, Form 8863 and Form 8880 inputs
+    iso_exercise_spread: float = 0.0,
+    private_activity_bond_interest: float = 0.0,
+    aotc_expenses: list | None = None,
+    llc_expenses: float = 0.0,
+    retirement_contributions: float = 0.0,
+    spouse_retirement_contributions: float = 0.0,
     # Schedule A details and Schedule 1-A (2025 to 2028)
     mortgage_debt: float = 0.0,
     mortgage_grandfathered: bool = False,
@@ -512,6 +590,17 @@ def calculate_full_return(
         federal_tax = capital_gain_worksheet["tax"]
     calculations.append({"line": "16", "description": "Federal income tax", "amount": federal_tax})
 
+    # Line 17: alternative minimum tax (Form 6251, Schedule 2 line 1)
+    amt_result = alternative_minimum_tax(
+        taxable_income, federal_tax, filing_status, tax_year,
+        itemized_taxes=itemized["salt"] if use_itemized else 0.0,
+        standard_deduction_taken=deduction_amount if not use_itemized and use_standard else 0.0,
+        iso_spread=iso_exercise_spread, private_activity_bond_interest=private_activity_bond_interest,
+        capital_gain_income=cap_gains["net_capital_gain"] + qualified_dividends)
+    amt = amt_result["amt"]
+    if amt > 0:
+        calculations.append({"line": "17", "description": "Alternative minimum tax (Form 6251)", "amount": amt})
+
     # Schedule 2: self-employment tax (line 4), Additional Medicare Tax (Form 8959, line 11), NIIT (Form 8960, line 12)
     if se_tax > 0:
         calculations.append({"line": "23", "description": "Self-employment tax", "amount": se_tax})
@@ -526,7 +615,7 @@ def calculate_full_return(
         calculations.append({"line": "23", "description": "Net investment income tax (Form 8960)", "amount": niit})
 
     # Total tax before credits
-    total_tax_before_credits = federal_tax + se_tax + additional_medicare + niit
+    total_tax_before_credits = federal_tax + amt + se_tax + additional_medicare + niit
     calculations.append({"line": "24", "description": "Total tax", "amount": total_tax_before_credits})
 
     # Credits in the order of the form. Nonrefundable credits (line 19 CTC and ODC, Schedule 3 line 8) reduce only the
@@ -542,17 +631,24 @@ def calculate_full_return(
     other_nonrefundable = sum(c.get("amount", 0) for c in credits_list if c.get("type") not in ("ctc", "eitc"))
     kids = child_credits(num_qualifying_children, num_dependents, agi, filing_status, tax_year)
     child_credit = given.get("ctc", kids["child_tax_credit"])
-    line18 = federal_tax
-    nonrefundable_child = min(line18, child_credit + kids["other_dependent_credit"])
+    education = education_credits(aotc_expenses, llc_expenses, agi, filing_status, tax_year)
+    savers = savers_credit(retirement_contributions, spouse_retirement_contributions, agi, filing_status, tax_year)
+    line18 = federal_tax + amt
+    # Schedule 3 credits (education, Saver's, others given) come off line 18 first: the child tax credit is limited
+    # to what they leave (Schedule 8812 Credit Limit Worksheet A), and the rest of it can be refunded as ACTC.
+    nonrefundable_other = min(line18, other_nonrefundable + education["nonrefundable"] + savers)
+    if nonrefundable_other > 0:
+        calculations.append({"line": "20", "description": "Schedule 3 nonrefundable credits", "amount": nonrefundable_other})
+    nonrefundable_child = min(line18 - nonrefundable_other, child_credit + kids["other_dependent_credit"])
     if nonrefundable_child > 0:
         calculations.append({"line": "19", "description": "Child tax credit and credit for other dependents", "amount": nonrefundable_child})
-    nonrefundable_other = min(line18 - nonrefundable_child, other_nonrefundable)
     line22 = max(0.0, line18 - nonrefundable_child - nonrefundable_other)
     other_taxes = se_tax + additional_medicare + niit
     total_tax = line22 + other_taxes
     calculations.append({"line": "24", "description": "Tax after credits", "amount": total_tax})
 
-    unused_child = max(0.0, child_credit - max(0.0, nonrefundable_child - kids["other_dependent_credit"]))
+    # Schedule 8812 line 16a: the credit not used against the tax (capped by $1,700 a child below)
+    unused_child = max(0.0, child_credit + kids["other_dependent_credit"] - nonrefundable_child) if num_qualifying_children else 0.0
     actc = additional_child_tax_credit(num_qualifying_children, unused_child, earned_income, tax_year)
     eitc = given.get("eitc", earned_income_credit(earned_income, agi, filing_status, num_qualifying_children, tax_year,
                                                   investment_income))
@@ -560,11 +656,14 @@ def calculate_full_return(
         calculations.append({"line": "27", "description": "Earned Income Credit", "amount": eitc})
     if actc > 0:
         calculations.append({"line": "28", "description": "Additional child tax credit", "amount": actc})
-    total_credits = nonrefundable_child + nonrefundable_other + eitc + actc
+    aotc_refundable = education["aotc_refundable"]
+    if aotc_refundable > 0:
+        calculations.append({"line": "29", "description": "American opportunity credit, refundable part", "amount": aotc_refundable})
+    total_credits = nonrefundable_child + nonrefundable_other + eitc + actc + aotc_refundable
 
     # Payments: federal tax withheld and estimated tax payments (line 25, 26) and refundable credits (27, 28)
     withheld = sum(item.get("amount", 0) for item in income_items if is_payment(item))
-    total_payments = withheld + eitc + actc
+    total_payments = withheld + eitc + actc + aotc_refundable
     calculations.append({"line": "33", "description": "Total payments", "amount": total_payments})
 
     # Refund or owed
@@ -597,6 +696,7 @@ def calculate_full_return(
         "credits": {"child_tax_credit": child_credit, "other_dependent_credit": kids["other_dependent_credit"],
                     "nonrefundable_child_credits": nonrefundable_child, "other_nonrefundable": nonrefundable_other,
                     "additional_child_tax_credit": actc, "earned_income_credit": eitc,
+                    "education": education, "savers_credit": savers,
                     "earned_income": earned_income, "investment_income": investment_income},
         "total_tax": total_tax,
         "total_payments": total_payments,
@@ -612,6 +712,7 @@ def calculate_full_return(
         "above_the_line": adjustments,
         "schedule_1": atl,
         "qbi": qbi_result,
+        "amt": amt_result,
         "itemized_breakdown": itemized if use_itemized else None,
         "schedule_1a": schedule_1a_result,
         "capital_gains": cap_gains,
