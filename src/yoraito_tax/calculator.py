@@ -8,7 +8,7 @@ from .deductions import calculate_itemized_deductions, calculate_above_the_line,
 from .self_employment import calculate_schedule_c, calculate_rental_income, calculate_retirement_distribution
 from typing import Any
 from . import tax_data
-from .tax_data import by_status, bracket_tax, table_status, year_data
+from .tax_data import by_status, bracket_tax, regular_tax, table_status, year_data
 
 DEFAULT_TAX_YEAR = 2025
 
@@ -209,9 +209,9 @@ def qualified_dividends_capital_gain_tax(taxable_income: float, qualified_divide
     line18 = line17 * Decimal("0.15")
     line20 = line10 - (line9 + line17)
     line21 = line20 * Decimal("0.20")
-    line22 = bracket_tax(line5, filing_status, tax_year)
+    line22 = regular_tax(line5, filing_status, tax_year)          # Tax Table under $100,000
     line23 = line18 + line21 + line22
-    line24 = bracket_tax(line1, filing_status, tax_year)
+    line24 = regular_tax(line1, filing_status, tax_year)
     tax = min(line23, line24)
     return {"tax": float(tax), "ordinary_income": float(line5), "taxed_at_0": float(line9), "taxed_at_15": float(line17),
             "taxed_at_20": float(line20), "tax_on_ordinary_income": float(line22), "tax_without_worksheet": float(line24)}
@@ -503,6 +503,8 @@ def calculate_full_return(
     # Federal tax: the rate table, or the Qualified Dividends and Capital Gain Tax Worksheet when there are qualified
     # dividends or a net capital gain (0%, 15% and 20% rates).
     federal_tax, marginal_rate, bracket_breakdown = calculate_federal_tax(taxable_income, filing_status, tax_year)
+    # Line 16 is the Tax Table amount under $100,000 (1040 instructions); the breakdown still shows the rate table.
+    federal_tax = float(regular_tax(taxable_income, filing_status, tax_year))
     capital_gain_worksheet = None
     if qualified_dividends > 0 or cap_gains["net_capital_gain"] > 0:
         capital_gain_worksheet = qualified_dividends_capital_gain_tax(

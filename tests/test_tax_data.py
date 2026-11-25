@@ -78,3 +78,22 @@ def test_a_returns_year_comes_from_its_tax_year_row():
     store.conn.execute("INSERT INTO tax_returns (id, taxpayer_id, tax_year_id, filing_status) VALUES ('r1', 't1', 'y26', 'single')")
     assert store.return_year("r1") == 2026 and store.return_year("nope") is None
     store.close()
+
+
+@pytest.mark.parametrize("income,status,year,expected", [
+    (59250, SINGLE, 2025, 7955),     # row 59,250-59,300: tax on 59,275 = 7,954.50, rounded up
+    (24250, SINGLE, 2025, 2675),     # tax on 24,275 = 2,674.50
+    (87800, MFJ, 2026, 10043),       # tax on 87,825 = 10,043
+    (4, SINGLE, 2025, 0), (10, SINGLE, 2025, 1), (30, SINGLE, 2025, 4),   # $5, $10 and $25 rows at the bottom
+    (2990, HOH, 2025, 299),          # last $25 row, 2,975-3,000: tax on 2,987.50 = 298.75
+])
+def test_the_tax_table(income, status, year, expected):
+    from yoraito_tax.tax_data import tax_table_tax
+    assert tax_table_tax(income, status, year) == expected
+
+
+def test_the_tax_table_stops_at_100000_and_line_16_switches_to_the_worksheet():
+    from yoraito_tax.tax_data import regular_tax, tax_table_tax
+    with pytest.raises(ValueError):
+        tax_table_tax(100000, SINGLE, 2025)
+    assert regular_tax(100000, SINGLE, 2025) == bracket_tax(100000, SINGLE, 2025)

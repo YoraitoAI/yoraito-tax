@@ -9,9 +9,9 @@ from yoraito_tax.ingest import items_from_document
 
 def test_the_worksheet_uses_0_and_15_percent():
     w = qualified_dividends_capital_gain_tax(74250, 0, 50000, "single", 2025)
-    # ordinary 24,250 -> 1,192.50 + 12% x 12,325 = 2,671.50; 24,100 at 0%; 25,900 at 15% = 3,885
+    # ordinary 24,250 -> Tax Table 2,675 (tax on 24,275); 24,100 at 0%; 25,900 at 15% = 3,885
     assert (w["taxed_at_0"], w["taxed_at_15"], w["taxed_at_20"]) == (24100, 25900, 0)
-    assert w["tax"] == pytest.approx(2671.50 + 3885)
+    assert w["tax"] == pytest.approx(2675 + 3885)
 
 
 def test_the_worksheet_uses_20_percent_above_the_15_percent_amount():

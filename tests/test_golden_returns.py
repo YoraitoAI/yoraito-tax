@@ -71,24 +71,24 @@ CASES = [
         "15 taxable income": 59250,           # 75,000 - 15,750
         "16 tax": 7955,                       # Tax Table row 59,250-59,300: tax on 59,275 = 7,954.50
         "24 total tax": 7955, "33 payments": 12000, "34 refund": 4045},
-        wrong={"16 tax": "A14 Tax Table", "24 total tax": "A14", "34 refund": "A14"}),
+        wrong={}),
     Case("long-term gain taxed at 0% and 15%", 2025, "single", wages=40000, long_term=50000, expected={
         "9 total income": 90000, "11 AGI": 90000, "15 taxable income": 74250,
         # Qualified Dividends and Capital Gain Tax Worksheet: ordinary 24,250 -> Tax Table 2,675 (on 24,275);
         # 0% on 48,350 - 24,250 = 24,100; 15% on the other 25,900 = 3,885.
         "16 tax": 6560, "24 total tax": 6560, "37 owed": 6560},
-        wrong={"16 tax": "A14 Tax Table (worksheet line 22)", "24 total tax": "A14", "37 owed": "A14"}),
+        wrong={}),
     Case("capital loss limited to $3,000", 2025, "single", wages=80000, long_term=-50000, expected={
         "9 total income": 77000, "11 AGI": 77000, "15 taxable income": 61250,
         "16 tax": 8395,                       # Tax Table on 61,275: 5,578.50 + 22% x 12,800
         "24 total tax": 8395, "37 owed": 8395},
-        wrong={"16 tax": "A14 Tax Table", "24 total tax": "A14", "37 owed": "A14"}),
+        wrong={}),
     Case("capital loss limited to $1,500 when married filing separately", 2025, "married_filing_separately",
          wages=60000, short_term=-10000, expected={
         "9 total income": 58500, "11 AGI": 58500, "15 taxable income": 42750,
         "16 tax": 4895,                       # Tax Table on 42,775: 1,192.50 + 12% x 30,850
         "24 total tax": 4895, "37 owed": 4895},
-        wrong={"16 tax": "A14 Tax Table", "24 total tax": "A14", "37 owed": "A14"}),
+        wrong={}),
     Case("refundable EITC and ACTC", 2025, "head_of_household", wages=20000, withheld=500, children=2, expected={
         "9 total income": 20000, "11 AGI": 20000, "15 taxable income": 0, "16 tax": 0, "24 total tax": 0,
         # 500 withheld + EITC 7,152 (two children, earned income over 17,880, under the 23,350 phase-out)
@@ -99,13 +99,13 @@ CASES = [
         "9 total income": 35000, "11 AGI": 35000, "15 taxable income": 19250,
         # worksheet: ordinary 14,250 -> Tax Table 1,475 (on 14,275); the 5,000 of dividends fits under 48,350 at 0%
         "16 tax": 1475, "24 total tax": 1475, "37 owed": 1475},
-        wrong={"16 tax": "A14 Tax Table (worksheet line 22)", "24 total tax": "A14", "37 owed": "A14"}),
+        wrong={}),
     Case("joint W-2s in 2026", 2026, "married_filing_jointly", wages=120000, withheld=10000, expected={
         "9 total income": 120000, "11 AGI": 120000,
         "15 taxable income": 87800,           # 120,000 - 32,200
         "16 tax": 10043,                      # Tax Table on 87,825: 2,480 + 12% x 63,025
         "24 total tax": 10043, "33 payments": 10000, "37 owed": 43},
-        wrong={"16 tax": "A14 Tax Table", "24 total tax": "A14", "37 owed": "A14"}),
+        wrong={}),
     Case("self-employed with QBI", 2025, "single", schedule_c_profit=50000, expected={
         # SE tax: 50,000 x 92.35% = 46,175; x 15.3% = 7,064.78. Half, 3,532.39, is an adjustment.
         "9 total income": 50000, "11 AGI": 46468,
@@ -127,7 +127,7 @@ CASES = [
         "15 taxable income": 73000,           # itemized 15,000 + 12,000 = 27,000
         "16 tax": 10980,                      # Tax Table on 73,025: 5,578.50 + 22% x 24,550
         "24 total tax": 10980, "37 owed": 10980},
-        wrong={"16 tax": "A14 Tax Table", "24 total tax": "A14", "37 owed": "A14"}),
+        wrong={}),
     Case("EITC with no children in 2026", 2026, "single", wages=15000, expected={
         "9 total income": 15000, "11 AGI": 15000, "15 taxable income": 0, "16 tax": 0, "24 total tax": 0,
         # 664 - 7.65% x (15,000 - 10,860) = 347.29; the EIC table gives about the same

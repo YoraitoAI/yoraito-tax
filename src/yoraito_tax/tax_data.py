@@ -222,6 +222,37 @@ def bracket_tax(taxable_income, filing_status: str, year: int) -> Decimal:
     return tax
 
 
+TAX_TABLE_LIMIT = 100000
+
+
+def tax_table_tax(taxable_income, filing_status: str, year: int) -> Decimal:
+    """Tax from the IRS Tax Table in the Form 1040 instructions, for taxable income under $100,000: the tax on the
+    midpoint of the table row the income falls in, rounded to the whole dollar. Rows are $5, $10 and $10 wide up to
+    $25, $25 wide up to $3,000, and $50 wide up to $100,000."""
+    income = Decimal(str(taxable_income))
+    if income >= TAX_TABLE_LIMIT:
+        raise ValueError("the Tax Table covers taxable income under $100,000; use the Tax Computation Worksheet")
+    if income < 5:
+        return Decimal("0")
+    if income < 15:
+        midpoint = Decimal("10")
+    elif income < 25:
+        midpoint = Decimal("20")
+    elif income < 3000:
+        midpoint = (income - 25) // 25 * 25 + 25 + Decimal("12.5")
+    else:
+        midpoint = income // 50 * 50 + 25
+    return bracket_tax(midpoint, filing_status, year).quantize(Decimal("1"), rounding="ROUND_HALF_UP")
+
+
+def regular_tax(taxable_income, filing_status: str, year: int) -> Decimal:
+    """Form 1040 line 16 without capital gain rates: the Tax Table under $100,000, the Tax Computation Worksheet
+    (the exact rate table) from $100,000."""
+    if Decimal(str(taxable_income)) < TAX_TABLE_LIMIT:
+        return tax_table_tax(taxable_income, filing_status, year)
+    return bracket_tax(taxable_income, filing_status, year)
+
+
 def list_supported_years() -> list[int]:
     """List all supported tax years."""
     return sorted(TAX_YEAR_DATA.keys())
