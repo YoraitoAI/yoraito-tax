@@ -52,6 +52,9 @@ def test_generate_evidence_pack(tmp_path):
     assert Path(zip_path).exists()
     import zipfile, json
     with zipfile.ZipFile(zip_path) as zf:
-        assert "evidence.json" in zf.namelist()
-        data = json.loads(zf.read("evidence.json"))
+        # yoraito-core's EvidencePack keeps the files under files/, with manifest.json and verify.py
+        assert {"manifest.json", "verify.py", "files/evidence.json"} <= set(zf.namelist())
+        data = json.loads(zf.read("files/evidence.json"))
         assert data["integrity"]["income_count"] == 1
+    from yoraito_core.evidence import EvidencePack
+    assert EvidencePack.verify(zip_path)["ok"] is True

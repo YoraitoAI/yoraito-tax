@@ -256,6 +256,9 @@ def main(argv=None):
 
         from .returns import calculate_stored_return
         result = calculate_stored_return(store, args.return_id, args.state)
+        from .history import snapshot_return
+        version = snapshot_return(store, args.return_id)             # a version of the return on core storage
+        print(f"Version: {version['snapshot_id']}" + ("" if version["created"] else " (unchanged)"))
         if result["unreviewed_documents"]:
             print("Documents still to review: " + ", ".join(d["doc_id"] for d in result["unreviewed_documents"]))
 
@@ -434,9 +437,7 @@ def main(argv=None):
     elif args.cmd == "workpapers":
         store = TaxStore()
         income_items = store.get_income_items(args.return_id)
-        documents = store.conn.execute("SELECT * FROM documents").fetchall()
-        doc_cols = [d[0] for d in store.conn.description]
-        docs = [dict(zip(doc_cols, r)) for r in documents]
+        docs = store.get_return_documents(args.return_id)   # this return's only
         # Parse extracted_data
         for d in docs:
             if isinstance(d.get("extracted_data"), str):
@@ -468,15 +469,7 @@ def main(argv=None):
         deductions = store.get_deductions(args.return_id)
         credits = store.get_credits(args.return_id)
         calculations = store.get_calculations(args.return_id)
-        documents = store.conn.execute("SELECT * FROM documents").fetchall()
-        doc_cols = [d[0] for d in store.conn.description]
-        docs = [dict(zip(doc_cols, r)) for r in documents]
-        for d in docs:
-            if isinstance(d.get("extracted_data"), str):
-                try:
-                    d["extracted_data"] = json.loads(d["extracted_data"])
-                except Exception:
-                    pass
+        docs = store.get_return_documents(args.return_id)   # this return's only
         ls = auto_build_leadsheet(args.return_id, income_items, deductions, credits, calculations, docs)
         save_leadsheet(store, args.return_id, ls)
         store.close()
@@ -486,15 +479,7 @@ def main(argv=None):
 
     elif args.cmd == "intake":
         store = TaxStore()
-        documents = store.conn.execute("SELECT * FROM documents").fetchall()
-        doc_cols = [d[0] for d in store.conn.description]
-        docs = [dict(zip(doc_cols, r)) for r in documents]
-        for d in docs:
-            if isinstance(d.get("extracted_data"), str):
-                try:
-                    d["extracted_data"] = json.loads(d["extracted_data"])
-                except Exception:
-                    pass
+        docs = store.get_return_documents(args.return_id)   # this return's only
         prior_info = read_prior_year_return(docs)
         checklist = build_intake_checklist(prior_info, docs)
         questions = get_intake_questions(prior_info, docs)

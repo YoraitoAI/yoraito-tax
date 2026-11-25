@@ -178,6 +178,21 @@ class TaxStore:
         self.conn.execute("DELETE FROM income_items WHERE source_doc_id = ?", [doc_id])
         self.conn.execute("DELETE FROM deductions WHERE source_doc_id = ?", [doc_id])
 
+    def get_return_documents(self, return_id: str) -> list[dict]:
+        """The documents of a return: its taxpayer's, for its year (never other taxpayers')."""
+        rows = self.conn.execute(
+            "SELECT d.* FROM documents d JOIN tax_returns r ON r.taxpayer_id = d.taxpayer_id "
+            "AND r.tax_year_id = d.tax_year_id WHERE r.id = ?", [return_id]).fetchall()
+        cols = [d[0] for d in self.conn.description]
+        docs = [dict(zip(cols, r)) for r in rows]
+        for d in docs:
+            if isinstance(d.get("extracted_data"), str):
+                try:
+                    d["extracted_data"] = __import__("json").loads(d["extracted_data"])
+                except ValueError:
+                    pass
+        return docs
+
     def get_dependents(self, taxpayer_id: str) -> list[dict]:
         rows = self.conn.execute("SELECT * FROM dependents WHERE taxpayer_id = ?", [taxpayer_id]).fetchall()
         cols = [d[0] for d in self.conn.description]

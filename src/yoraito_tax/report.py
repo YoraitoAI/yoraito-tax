@@ -69,6 +69,8 @@ def official_1040(store, return_id: str, output_path: str, header: dict | None =
                               for d in dependents]}
     details.update(header or {})
     filled = fill_1040(form, details, output_path)
+    from .history import snapshot_return
+    snapshot_return(store, return_id)                                   # the version these forms show
     return {"path": filled["path"], "tax_year": year, "forms": filled["forms"], "lines": form["lines"],
             "schedules": {kind: s["lines"] for kind, s in form["schedules"].items()},
             "to_complete": filled["to_complete"]}
@@ -350,16 +352,36 @@ def generate_evidence_pack(store, return_id: str, output_path: str) -> str:
     json_path = Path(output_path).with_suffix(".json")
     json_path.write_text(json.dumps(evidence, indent=2, default=str), encoding="utf-8")
 
+    # The pack is yoraito-core's EvidencePack: files with their hashes, a hash-chained record of the return's lines and
+    # where each came from, and verify.py to check it offline (python verify.py pack.zip).
+    from yoraito_core.evidence import EvidencePack
+    from . import __version__
+    pack = EvidencePack("yoraito-tax", version=__version__, meta={"return_id": return_id})
+    pack.add_bytes("evidence.json", json.dumps(evidence, indent=2, default=str).encode("utf-8"))
+    for doc in store.get_return_documents(return_id):
+        source = Path(doc.get("file_path") or "")
+        name = f"documents/{doc['id']}{source.suffix.lower() or '.pdf'}"
+        if source.is_file():
+            pack.add_file(source, name)
+        pack.record("document", doc["id"], {"type": doc.get("type"), "review": doc.get("review_status"),
+                                             "file": name if source.is_file() else None})
+    for item in income_items:
+        pack.record("income_item", item["id"], {"type": item.get("type"), "amount": item.get("amount")})
+        if item.get("source_doc_id"):
+            pack.link(f"income_item:{item['id']}", f"document:{item['source_doc_id']}", "comes_from")
+    try:
+        from .forms import available_years
+        if (store.return_year(return_id) or 2025) in available_years():
+            import tempfile
+            with tempfile.TemporaryDirectory() as folder:
+                done = official_1040(store, return_id, str(Path(folder) / "form_1040.pdf"))
+                pack.add_file(done["path"], "form_1040.pdf")
+            for line, entry in done["lines"].items():
+                pack.record("form_1040_line", line, {"amount": entry["amount"], "from": entry["from"]})
+    except Exception as error:                              # the pack still carries the items and documents
+        pack.record("note", "form_1040", {"error": str(error)})
     zip_path = Path(output_path).with_suffix(".zip")
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.write(json_path, "evidence.json")
-        zf.writestr("README.txt", f"yoraito-tax Evidence Pack\nGenerated: {evidence['generated_at']}\n"
-                                  f"Taxpayer: {tp_data['first_name']} {tp_data['last_name']}\n"
-                                  f"Income items: {len(income_items)}\n"
-                                  f"Deductions: {len(deductions)}\n"
-                                  f"Credits: {len(credits)}\n"
-                                  f"Calculations: {len(calculations)}\n")
-
+    pack.write(zip_path)
     return str(zip_path)
 
 

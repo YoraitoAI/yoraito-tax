@@ -275,15 +275,7 @@ def api_report(return_id: str = Form(...)):
 def api_workpapers(return_id: str = Form(...)):
     store = TaxStore()
     income_items = store.get_income_items(return_id)
-    documents = store.conn.execute("SELECT * FROM documents").fetchall()
-    doc_cols = [d[0] for d in store.conn.description]
-    docs = [dict(zip(doc_cols, r)) for r in documents]
-    for d in docs:
-        if isinstance(d.get("extracted_data"), str):
-            try:
-                d["extracted_data"] = json.loads(d["extracted_data"])
-            except Exception:
-                pass
+    docs = store.get_return_documents(return_id)   # this return's only
     from yoraito_tax.workpapers import build_checklist, match_documents, detect_wrong_year_documents, detect_duplicate_documents, save_workpapers
     checklist = build_checklist(return_id, income_items, docs)
     checklist = match_documents(checklist, docs)
@@ -301,15 +293,7 @@ def api_leadsheet(return_id: str = Form(...)):
     deductions = store.get_deductions(return_id)
     credits = store.get_credits(return_id)
     calculations = store.get_calculations(return_id)
-    documents = store.conn.execute("SELECT * FROM documents").fetchall()
-    doc_cols = [d[0] for d in store.conn.description]
-    docs = [dict(zip(doc_cols, r)) for r in documents]
-    for d in docs:
-        if isinstance(d.get("extracted_data"), str):
-            try:
-                d["extracted_data"] = json.loads(d["extracted_data"])
-            except Exception:
-                pass
+    docs = store.get_return_documents(return_id)   # this return's only
     from yoraito_tax.workpapers import auto_build_leadsheet, save_leadsheet
     ls = auto_build_leadsheet(return_id, income_items, deductions, credits, calculations, docs)
     save_leadsheet(store, return_id, ls)
@@ -320,15 +304,7 @@ def api_leadsheet(return_id: str = Form(...)):
 @app.post("/api/intake")
 def api_intake(return_id: str = Form(...)):
     store = TaxStore()
-    documents = store.conn.execute("SELECT * FROM documents").fetchall()
-    doc_cols = [d[0] for d in store.conn.description]
-    docs = [dict(zip(doc_cols, r)) for r in documents]
-    for d in docs:
-        if isinstance(d.get("extracted_data"), str):
-            try:
-                d["extracted_data"] = json.loads(d["extracted_data"])
-            except Exception:
-                pass
+    docs = store.get_return_documents(return_id)   # this return's only
     from yoraito_tax.intake import read_prior_year_return, build_intake_checklist, get_intake_questions
     prior_info = read_prior_year_return(docs)
     checklist = build_intake_checklist(prior_info, docs)

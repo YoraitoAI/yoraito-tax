@@ -1,4 +1,10 @@
-"""MCP server for yoraito-tax."""
+"""MCP server for yoraito-tax, on yoraito-core's MCP scaffold.
+
+The server carries the Yoraito AI boundary as its instructions (yoraito_core.mcp.server_instructions), marks each tool
+read-only or writing (MCP annotations: AI clients ask the user before a write), and logs every call to
+~/.yoraito/tax/mcp_tool_calls.jsonl (yoraito-core's hash-chained ToolAudit, through audited()). The functions stay
+plain for Python callers and tests; the server gets the audited copies.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +13,11 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from collections.abc import Callable
+
 from mcp.server.mcpserver import MCPServer
+from mcp.types import ToolAnnotations
+from yoraito_core.mcp import ToolAudit, audited, server_instructions
 
 from yoraito_tax.storage import TaxStore
 from yoraito_tax.models import Taxpayer, FilingStatus, TaxReturn, ReturnStatus, Document, DocumentType, IncomeItem, Deduction, TaxCredit
@@ -15,10 +25,34 @@ from yoraito_tax.calculator import calculate_full_return
 from yoraito_tax.parser import parse_pdf, detect_document_type
 from yoraito_tax.ai import suggest_deductions, check_compliance, explain_concept, check_missing_documents, suggest_filing_status
 
-mcp = MCPServer("yoraito-tax")
+WORKFLOW = """\
+US individual returns (Form 1040), kept on this computer. Create a taxpayer and a return, then tax_ingest_document
+for each W-2, 1099, 1098, SSA-1099 or K-1: values come from the IRS box labels with their quotes; values a model
+proposed are listed and count only after tax_review_document. tax_calculate gives the return (the same calculation as
+the CLI and web app); tax_generate_forms fills the IRS forms; tax_history lists earlier versions of the return.
+tax_ask puts a question to Yoraito AI, which answers from the return's figures and names any number it could not
+check; relay its answer as it is. Never supply an amount yourself."""
+
+mcp = MCPServer(name="yoraito-tax", instructions=server_instructions("yoraito-tax: US individual tax returns.", WORKFLOW))
+
+# AI clients use these hints to ask the user before a write. ASK tools may send the return's facts to the configured
+# model (redacted if it is not local).
+READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+ASK = ToolAnnotations(read_only_hint=True, open_world_hint=True)
+WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
+AUDIT = ToolAudit(Path(__import__("os").devnull))    # main() points it at the real log; nothing written on import
+TOOLS: list[tuple[Callable, ToolAnnotations]] = []
 
 
-@mcp.tool()
+def tool(annotations: ToolAnnotations) -> Callable[[Callable], Callable]:
+    def add(fn: Callable) -> Callable:
+        TOOLS.append((fn, annotations))
+        mcp.tool(name=fn.__name__, annotations=annotations)(audited(AUDIT, fn.__name__)(fn))
+        return fn
+    return add
+
+
+@tool(WRITE)
 def tax_create_taxpayer(first_name: str, last_name: str, filing_status: str = "single", ssn: str = "",
                         address: str = "", city: str = "", state: str = "", zip_code: str = "") -> str:
     """Create a new taxpayer."""
@@ -31,7 +65,7 @@ def tax_create_taxpayer(first_name: str, last_name: str, filing_status: str = "s
     return json.dumps({"id": taxpayer.id, "name": f"{first_name} {last_name}", "filing_status": filing_status}, indent=2)
 
 
-@mcp.tool()
+@tool(WRITE)
 def tax_create_return(taxpayer_id: str, year: int, filing_status: str = "") -> str:
     """Create a new tax return for a taxpayer and year."""
     store = TaxStore()
@@ -55,7 +89,7 @@ def tax_create_return(taxpayer_id: str, year: int, filing_status: str = "") -> s
     return json.dumps({"id": tax_return.id, "year": year, "filing_status": fs, "status": "draft"}, indent=2)
 
 
-@mcp.tool()
+@tool(WRITE)
 def tax_ingest_document(file_path: str, taxpayer_id: str, year: int, accept_proposals: bool = False) -> str:
     """Upload and parse a tax document (W-2, 1099, 1098, SSA-1099, K-1) from a file path. Values found under the IRS
     box labels are used, each with its quote; values a model or a table proposed are returned under "proposed" and
@@ -67,7 +101,7 @@ def tax_ingest_document(file_path: str, taxpayer_id: str, year: int, accept_prop
     return json.dumps({**done, "proposals_used": bool(accept_proposals)}, indent=2, default=str)
 
 
-@mcp.tool()
+@tool(WRITE)
 def tax_review_document(doc_id: str, accept: list[str] | None = None, corrections: dict | None = None) -> str:
     """Review a document after a person has checked it: accept proposed values (field names) and correct values
     ({field: value}). Its income, payments and deductions are rebuilt and it is marked reviewed."""
@@ -82,7 +116,7 @@ def tax_review_document(doc_id: str, accept: list[str] | None = None, correction
     return json.dumps(done, indent=2, default=str)
 
 
-@mcp.tool()
+@tool(READ)
 def tax_calculate(return_id: str, state: str = "") -> str:
     """Calculate tax liability for a return (the same calculation as the CLI and web app: documents' deductions
     included, Schedule A when larger). Optionally include state tax. Lists documents still to review."""
@@ -97,7 +131,7 @@ def tax_calculate(return_id: str, state: str = "") -> str:
     return json.dumps(result, indent=2, default=str)
 
 
-@mcp.tool()
+@tool(READ)
 def tax_deductions(return_id: str) -> str:
     """List and manage deductions for a return."""
     store = TaxStore()
@@ -106,7 +140,7 @@ def tax_deductions(return_id: str) -> str:
     return json.dumps(deductions, indent=2)
 
 
-@mcp.tool()
+@tool(READ)
 def tax_credits(return_id: str) -> str:
     """List and manage credits for a return."""
     store = TaxStore()
@@ -115,7 +149,7 @@ def tax_credits(return_id: str) -> str:
     return json.dumps(credits, indent=2)
 
 
-@mcp.tool()
+@tool(ASK)
 def tax_suggest_deductions(return_id: str) -> str:
     """AI suggests potential deductions."""
     store = TaxStore()
@@ -126,7 +160,7 @@ def tax_suggest_deductions(return_id: str) -> str:
     return json.dumps({"suggestions": suggestions}, indent=2)
 
 
-@mcp.tool()
+@tool(READ)
 def tax_check_compliance(return_id: str) -> str:
     """AI flags audit risks and compliance issues."""
     store = TaxStore()
@@ -139,7 +173,7 @@ def tax_check_compliance(return_id: str) -> str:
     return json.dumps({"issues": issues}, indent=2)
 
 
-@mcp.tool()
+@tool(ASK)
 def tax_ask(return_id: str, question: str) -> str:
     """Ask Yoraito AI about a return. The answer is worded from the return's facts (1040 lines with their sources,
     documents and review status, checks); numbers not found in those facts are listed under unchecked_numbers."""
@@ -154,13 +188,13 @@ def tax_ask(return_id: str, question: str) -> str:
     return json.dumps(done, indent=2, default=str)
 
 
-@mcp.tool()
+@tool(ASK)
 def tax_explain(concept: str) -> str:
     """AI explains a tax concept in plain English."""
     return json.dumps({"explanation": explain_concept(concept)}, indent=2)
 
 
-@mcp.tool()
+@tool(WRITE)
 def tax_generate_forms(return_id: str, output_path: str = "return.pdf") -> str:
     """Generate the return as a PDF: the IRS Form 1040 for the tax year when it is bundled (with its lines in whole
     dollars, where each came from, and what is left to complete by hand), else the summary layout."""
@@ -182,7 +216,7 @@ def tax_generate_forms(return_id: str, output_path: str = "return.pdf") -> str:
         return json.dumps({"status": "error", "error": str(e)}, indent=2)
 
 
-@mcp.tool()
+@tool(WRITE)
 def tax_export(return_id: str, output_path: str = "evidence") -> str:
     """Export evidence pack (JSON/ZIP)."""
     store = TaxStore()
@@ -196,7 +230,7 @@ def tax_export(return_id: str, output_path: str = "evidence") -> str:
         return json.dumps({"status": "error", "error": str(e)}, indent=2)
 
 
-@mcp.tool()
+@tool(READ)
 def tax_lineage(return_id: str) -> str:
     """Query calculation lineage."""
     store = TaxStore()
@@ -206,23 +240,15 @@ def tax_lineage(return_id: str) -> str:
 
 
 
-@mcp.tool()
+@tool(WRITE)
 def tax_workpapers(return_id: str) -> str:
     """Build document checklist and workpapers for a return."""
     store = TaxStore()
     income_items = store.get_income_items(return_id)
-    documents = store.conn.execute("SELECT * FROM documents").fetchall()
-    doc_cols = [d[0] for d in store.conn.description]
-    docs = [dict(zip(doc_cols, r)) for r in documents]
-    for d in docs:
-        if isinstance(d.get("extracted_data"), str):
-            try:
-                d["extracted_data"] = json.loads(d["extracted_data"])
-            except Exception:
-                pass
-    from yoraito_tax.workpapers import build_checklist, match_documents, detect_wrong_year_documents, detect_duplicate_documents, save_workpapers
+    docs = store.get_return_documents(return_id)   # this return's only
+    from yoraito_tax.workpapers import build_checklist, match_documents_to_checklist, detect_wrong_year_documents, detect_duplicate_documents, save_workpapers
     checklist = build_checklist(return_id, income_items, docs)
-    checklist = match_documents(checklist, docs)
+    checklist = match_documents_to_checklist(checklist, docs)   # match_documents does not exist
     wrong_year = detect_wrong_year_documents(checklist, docs, 2025)
     duplicates = detect_duplicate_documents(docs)
     save_workpapers(store, return_id, checklist)
@@ -230,7 +256,7 @@ def tax_workpapers(return_id: str) -> str:
     return json.dumps({"checklist": checklist, "wrong_year": wrong_year, "duplicates": duplicates}, indent=2)
 
 
-@mcp.tool()
+@tool(WRITE)
 def tax_leadsheet(return_id: str) -> str:
     """Auto-build leadsheet from return data."""
     store = TaxStore()
@@ -238,15 +264,7 @@ def tax_leadsheet(return_id: str) -> str:
     deductions = store.get_deductions(return_id)
     credits = store.get_credits(return_id)
     calculations = store.get_calculations(return_id)
-    documents = store.conn.execute("SELECT * FROM documents").fetchall()
-    doc_cols = [d[0] for d in store.conn.description]
-    docs = [dict(zip(doc_cols, r)) for r in documents]
-    for d in docs:
-        if isinstance(d.get("extracted_data"), str):
-            try:
-                d["extracted_data"] = json.loads(d["extracted_data"])
-            except Exception:
-                pass
+    docs = store.get_return_documents(return_id)   # this return's only
     from yoraito_tax.workpapers import auto_build_leadsheet, save_leadsheet
     ls = auto_build_leadsheet(return_id, income_items, deductions, credits, calculations, docs)
     save_leadsheet(store, return_id, ls)
@@ -254,19 +272,11 @@ def tax_leadsheet(return_id: str) -> str:
     return json.dumps({"leadsheet": ls}, indent=2)
 
 
-@mcp.tool()
+@tool(READ)
 def tax_intake(return_id: str) -> str:
     """AI-assisted intake from prior year return."""
     store = TaxStore()
-    documents = store.conn.execute("SELECT * FROM documents").fetchall()
-    doc_cols = [d[0] for d in store.conn.description]
-    docs = [dict(zip(doc_cols, r)) for r in documents]
-    for d in docs:
-        if isinstance(d.get("extracted_data"), str):
-            try:
-                d["extracted_data"] = json.loads(d["extracted_data"])
-            except Exception:
-                pass
+    docs = store.get_return_documents(return_id)   # this return's only
     from yoraito_tax.intake import read_prior_year_return, build_intake_checklist, get_intake_questions
     prior_info = read_prior_year_return(docs)
     checklist = build_intake_checklist(prior_info, docs)
@@ -276,7 +286,7 @@ def tax_intake(return_id: str) -> str:
 
 
 
-@mcp.tool()
+@tool(WRITE)
 def tax_ingest_batch(file_paths: list[str], taxpayer_id: str, year: int) -> str:
     """Ingest multiple tax documents at once."""
     from yoraito_tax.batch_ingest import ingest_batch
@@ -284,7 +294,7 @@ def tax_ingest_batch(file_paths: list[str], taxpayer_id: str, year: int) -> str:
     return json.dumps({"results": results, "count": len(results)}, indent=2)
 
 
-@mcp.tool()
+@tool(WRITE)
 def tax_ingest_directory(directory: str, taxpayer_id: str, year: int) -> str:
     """Ingest all PDF/CSV documents from a directory: the app's inbox or a folder listed in YORAITO_TAX_INGEST_DIRS."""
     from yoraito_tax.safety import authorised_folder
@@ -298,21 +308,21 @@ def tax_ingest_directory(directory: str, taxpayer_id: str, year: int) -> str:
 
 
 
-@mcp.tool()
+@tool(READ)
 def tax_prepare_efile(return_id: str) -> str:
     """Prepare an e-file package for a tax return (validation only, no IRS submission)."""
     from yoraito_tax.efile import prepare_efile_package
     return json.dumps(prepare_efile_package(return_id), indent=2)
 
 
-@mcp.tool()
+@tool(READ)
 def tax_validate_efile(return_id: str) -> str:
     """Check if a return is eligible for e-file."""
     from yoraito_tax.efile import validate_efile_eligibility
     return json.dumps(validate_efile_eligibility(return_id), indent=2)
 
 
-@mcp.tool()
+@tool(READ)
 def tax_generate_efile_xml(return_id: str) -> str:
     """Generate IRS MeF XML for a return (preparation only)."""
     from yoraito_tax.efile import generate_efile_xml
@@ -320,14 +330,14 @@ def tax_generate_efile_xml(return_id: str) -> str:
 
 
 
-@mcp.tool()
+@tool(READ)
 def tax_check_updates() -> str:
     """Check if tax data needs updating for the current year."""
     from yoraito_tax.tax_data import check_for_updates
     return json.dumps(check_for_updates(), indent=2)
 
 
-@mcp.tool()
+@tool(READ)
 def tax_update_instructions() -> str:
     """Get instructions for updating tax data for a new year."""
     from yoraito_tax.tax_data import get_update_instructions
@@ -335,7 +345,25 @@ def tax_update_instructions() -> str:
 
 
 
+@tool(READ)
+def tax_history(return_id: str, compare_from: str = "", compare_to: str = "") -> str:
+    """Earlier versions of a return (snapshots on yoraito-core storage). Give two snapshot ids to see the lines that
+    changed between them."""
+    store = TaxStore()
+    from yoraito_tax.history import compare_versions, return_history
+    try:
+        if compare_from and compare_to:
+            out = {"changes": compare_versions(store, return_id, compare_from, compare_to)}
+        else:
+            out = {"versions": return_history(store, return_id)}
+    finally:
+        store.close()
+    return json.dumps(out, indent=2, default=str)
+
+
 def main():
+    from yoraito_core.paths import app_dir
+    AUDIT.path = app_dir("tax") / "mcp_tool_calls.jsonl"
     mcp.run(transport="stdio")
 
 
