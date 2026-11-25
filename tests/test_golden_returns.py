@@ -27,6 +27,8 @@ class Case:
     wages: float = 0.0              # W-2 box 1
     withheld: float = 0.0           # W-2 box 2 and 1099 box 4
     interest: float = 0.0           # 1099-INT box 1
+    dividends: float = 0.0          # 1099-DIV box 1a
+    qualified_dividends: float = 0.0  # 1099-DIV box 1b (part of box 1a)
     long_term: float = 0.0          # Schedule D net long-term (negative for a loss)
     short_term: float = 0.0         # Schedule D net short-term
     schedule_c_profit: float = 0.0  # Schedule C line 31
@@ -44,6 +46,10 @@ def run(case: Case) -> dict:
         items.append({"type": "wages", "amount": case.wages})
     if case.interest:
         items.append({"type": "interest", "amount": case.interest})
+    if case.dividends:
+        items.append({"type": "dividends", "amount": case.dividends})
+    if case.qualified_dividends:
+        items.append({"type": "qualified_dividends", "amount": case.qualified_dividends})
     if case.withheld:
         items.append({"type": "withholding", "amount": case.withheld})
     r = calculate_full_return(
@@ -71,26 +77,29 @@ CASES = [
         # Qualified Dividends and Capital Gain Tax Worksheet: ordinary 24,250 -> Tax Table 2,675 (on 24,275);
         # 0% on 48,350 - 24,250 = 24,100; 15% on the other 25,900 = 3,885.
         "16 tax": 6560, "24 total tax": 6560, "37 owed": 6560},
-        wrong={"16 tax": "A2 no capital gains rates", "24 total tax": "A2", "37 owed": "A2"}),
+        wrong={"16 tax": "A14 Tax Table (worksheet line 22)", "24 total tax": "A14", "37 owed": "A14"}),
     Case("capital loss limited to $3,000", 2025, "single", wages=80000, long_term=-50000, expected={
         "9 total income": 77000, "11 AGI": 77000, "15 taxable income": 61250,
         "16 tax": 8395,                       # Tax Table on 61,275: 5,578.50 + 22% x 12,800
         "24 total tax": 8395, "37 owed": 8395},
-        wrong={"9 total income": "A3 loss not capped", "11 AGI": "A3", "15 taxable income": "A3", "16 tax": "A3",
-               "24 total tax": "A3", "37 owed": "A3"}),
+        wrong={"16 tax": "A14 Tax Table", "24 total tax": "A14", "37 owed": "A14"}),
     Case("capital loss limited to $1,500 when married filing separately", 2025, "married_filing_separately",
          wages=60000, short_term=-10000, expected={
         "9 total income": 58500, "11 AGI": 58500, "15 taxable income": 42750,
         "16 tax": 4895,                       # Tax Table on 42,775: 1,192.50 + 12% x 30,850
         "24 total tax": 4895, "37 owed": 4895},
-        wrong={"9 total income": "A3", "11 AGI": "A3", "15 taxable income": "A3", "16 tax": "A3",
-               "24 total tax": "A3", "37 owed": "A3"}),
+        wrong={"16 tax": "A14 Tax Table", "24 total tax": "A14", "37 owed": "A14"}),
     Case("refundable EITC and ACTC", 2025, "head_of_household", wages=20000, withheld=500, children=2, expected={
         "9 total income": 20000, "11 AGI": 20000, "15 taxable income": 0, "16 tax": 0, "24 total tax": 0,
         # 500 withheld + EITC 7,152 (two children, earned income over 17,880, under the 23,350 phase-out)
         # + ACTC 2,625 (15% of 20,000 - 2,500; under the 2 x 1,700 cap)
         "33 payments": 10277, "34 refund": 10277},
         wrong={"33 payments": "A4 refundable credits lost", "34 refund": "A4"}),
+    Case("qualified dividends at 0%", 2025, "single", wages=30000, dividends=5000, qualified_dividends=5000, expected={
+        "9 total income": 35000, "11 AGI": 35000, "15 taxable income": 19250,
+        # worksheet: ordinary 14,250 -> Tax Table 1,475 (on 14,275); the 5,000 of dividends fits under 48,350 at 0%
+        "16 tax": 1475, "24 total tax": 1475, "37 owed": 1475},
+        wrong={"16 tax": "A14 Tax Table (worksheet line 22)", "24 total tax": "A14", "37 owed": "A14"}),
     Case("joint W-2s in 2026", 2026, "married_filing_jointly", wages=120000, withheld=10000, expected={
         "9 total income": 120000, "11 AGI": 120000,
         "15 taxable income": 87800,           # 120,000 - 32,200

@@ -51,6 +51,8 @@ def items_from_document(data: dict, return_id: str, doc_id: str) -> list[IncomeI
     add("interest", data.get("interest"), f"Interest from {payer}")
     # 1099-DIV box 1a; some extractions call it "dividends". One of them, never both.
     add("dividends", data.get("total_dividends", data.get("dividends")), f"Dividends from {payer}")
+    add("qualified_dividends", data.get("qualified_dividends"), f"Qualified dividends from {payer} (part of dividends)")
+    add("capital_gain_distributions", data.get("capital_gain_distributions"), f"Capital gain distributions from {payer}")
     add("self_employment", data.get("nonemployee_compensation"), f"Nonemployee compensation from {payer}")
     for field in WITHHOLDING_FIELDS:
         if amount(data.get(field)):

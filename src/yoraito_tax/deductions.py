@@ -108,10 +108,13 @@ def calculate_capital_gains(
     short_term_losses: float = 0.0,
     long_term_gains: float = 0.0,
     long_term_losses: float = 0.0,
+    filing_status: str = "",
 ) -> dict:
     """Calculate capital gains/losses (Schedule D).
 
-    Returns dict with net gains/losses and deductible loss.
+    Returns dict with net gains/losses, the loss deductible this year ($3,000, or $1,500 when married filing
+    separately, § 1211(b)) and the carryover. "schedule_d_line" is what goes on Form 1040 line 7: the net gain, or the
+    deductible loss.
     """
     net_short = short_term_gains - short_term_losses
     net_long = long_term_gains - long_term_losses
@@ -136,8 +139,9 @@ def calculate_capital_gains(
     total_net = net_short + net_long
 
     # Capital loss deduction: max $3,000 ($1,500 MFS)
+    limit = 1500 if filing_status == "married_filing_separately" else 3000
     deductible_loss = min(0, total_net)
-    deductible_loss = max(-3000, deductible_loss)
+    deductible_loss = max(-limit, deductible_loss)
     carryover = total_net - deductible_loss
 
     return {
@@ -147,4 +151,9 @@ def calculate_capital_gains(
         "deductible_loss": round(deductible_loss, 2),
         "carryover": round(carryover, 2),
         "is_gain": total_net > 0,
+        "loss_limit": limit,
+        "schedule_d_line": round(total_net if total_net > 0 else deductible_loss, 2),
+        # Net capital gain for the tax worksheet: the net long-term gain, no more than the total net gain (Schedule D
+        # lines 15 and 16), never below zero.
+        "net_capital_gain": round(max(0.0, min(net_long, total_net)), 2),
     }

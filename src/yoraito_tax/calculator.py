@@ -147,6 +147,38 @@ def calculate_self_employment_tax(net_profit: float) -> tuple[float, float]:
     return float(se_tax), float(se_deduction)
 
 
+def qualified_dividends_capital_gain_tax(taxable_income: float, qualified_dividends: float, net_capital_gain: float,
+                                        filing_status: str, tax_year: int = DEFAULT_TAX_YEAR) -> dict:
+    """The Qualified Dividends and Capital Gain Tax Worksheet (Form 1040 instructions, line 16), line by line.
+
+    Qualified dividends and net capital gain are taxed at 0% up to the year's zero-rate amount, 15% up to the
+    15%-rate amount and 20% above; the rest of taxable income at the ordinary rates. The tax is the smaller of that
+    and the ordinary tax on all of taxable income. (Unrecaptured section 1250 gain and 28% gain are not separated.)
+    """
+    data = year_data(tax_year)
+    zero_max, fifteen_max = (Decimal(v) for v in by_status(data["capital_gains"], filing_status))
+    line1 = Decimal(str(taxable_income))
+    line4 = Decimal(str(qualified_dividends)) + Decimal(str(net_capital_gain))
+    line5 = max(Decimal("0"), line1 - line4)
+    line7 = min(line1, zero_max)
+    line8 = min(line5, line7)
+    line9 = line7 - line8                             # taxed at 0%
+    line10 = min(line1, line4)
+    line12 = line10 - line9
+    line14 = min(line1, fifteen_max)
+    line16 = max(Decimal("0"), line14 - (line5 + line9))
+    line17 = min(line12, line16)
+    line18 = line17 * Decimal("0.15")
+    line20 = line10 - (line9 + line17)
+    line21 = line20 * Decimal("0.20")
+    line22 = bracket_tax(line5, filing_status, tax_year)
+    line23 = line18 + line21 + line22
+    line24 = bracket_tax(line1, filing_status, tax_year)
+    tax = min(line23, line24)
+    return {"tax": float(tax), "ordinary_income": float(line5), "taxed_at_0": float(line9), "taxed_at_15": float(line17),
+            "taxed_at_20": float(line20), "tax_on_ordinary_income": float(line22), "tax_without_worksheet": float(line24)}
+
+
 def calculate_effective_rate(total_tax: float, total_income: float) -> float:
     """Calculate effective tax rate."""
     if total_income == 0:
@@ -238,7 +270,14 @@ def calculate_full_return(
 
     # Total income: every item except payments (withholding and estimated tax are 1040 lines 25 and 26, not income)
     from .ingest import is_payment
-    total_income = sum(item.get("amount", 0) for item in income_items if not is_payment(item))
+    # Qualified dividends are part of ordinary dividends (1099-DIV box 1b of box 1a) and capital gain distributions go
+    # through Schedule D, so neither is added to income on its own.
+    not_income = ("qualified_dividends", "capital_gain_distributions")
+    total_income = sum(item.get("amount", 0) for item in income_items
+                       if not is_payment(item) and item.get("type") not in not_income)
+    qualified_dividends = sum(item.get("amount", 0) for item in income_items if item.get("type") == "qualified_dividends")
+    long_term_gains = long_term_gains + sum(item.get("amount", 0) for item in income_items
+                                            if item.get("type") == "capital_gain_distributions")
     calculations.append({"line": "9", "description": "Total income", "amount": total_income})
 
     # Above-the-line deductions (Schedule 1)
@@ -264,9 +303,9 @@ def calculate_full_return(
         adjustments += se_deduction
 
     # Capital gains
-    cap_gains = calculate_capital_gains(short_term_gains, short_term_losses, long_term_gains, long_term_losses)
-    if cap_gains["total_net"] != 0:
-        total_income += cap_gains["total_net"]
+    # Schedule D: the net gain, or the loss up to $3,000 ($1,500 MFS); the rest carries over to next year.
+    cap_gains = calculate_capital_gains(short_term_gains, short_term_losses, long_term_gains, long_term_losses, filing_status)
+    total_income += cap_gains["schedule_d_line"]
 
     # Rental income
     if rental_income > 0 or rental_expenses > 0:
@@ -304,8 +343,14 @@ def calculate_full_return(
     taxable_income = max(0, taxable_income - qbi)
     calculations.append({"line": "15", "description": "Taxable income", "amount": taxable_income})
 
-    # Federal tax
+    # Federal tax: the rate table, or the Qualified Dividends and Capital Gain Tax Worksheet when there are qualified
+    # dividends or a net capital gain (0%, 15% and 20% rates).
     federal_tax, marginal_rate, bracket_breakdown = calculate_federal_tax(taxable_income, filing_status, tax_year)
+    capital_gain_worksheet = None
+    if qualified_dividends > 0 or cap_gains["net_capital_gain"] > 0:
+        capital_gain_worksheet = qualified_dividends_capital_gain_tax(
+            taxable_income, qualified_dividends, cap_gains["net_capital_gain"], filing_status, tax_year)
+        federal_tax = capital_gain_worksheet["tax"]
     calculations.append({"line": "16", "description": "Federal income tax", "amount": federal_tax})
 
     # Self-employment tax (from Schedule C or income items)
@@ -405,6 +450,8 @@ def calculate_full_return(
         "itemized_deduction": deduction_amount if use_itemized else 0,
         "above_the_line": adjustments,
         "itemized_breakdown": calculate_itemized_deductions(medical_expenses=medical_expenses, agi=agi, salt=salt, mortgage_interest=mortgage_interest, charitable_cash=charitable_cash, charitable_noncash=charitable_noncash, casualty_loss=casualty_loss, other_deductions=other_itemized) if use_itemized else None,
-        "capital_gains": calculate_capital_gains(short_term_gains, short_term_losses, long_term_gains, long_term_losses),
+        "capital_gains": cap_gains,
+        "capital_gain_tax_worksheet": capital_gain_worksheet,
+        "qualified_dividends": qualified_dividends,
         "self_employment": {"net_profit": se_income, "se_tax": se_tax} if se_gross_receipts > 0 else None,
     }
