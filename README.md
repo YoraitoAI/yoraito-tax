@@ -1017,3 +1017,16 @@ The `yoraito_core.llm` module (to be created) will provide:
 ## Yoraito Core
 
 Pin `7f1ef75`. Move `storage.py` to `yoraito_core.storage`, `mcp_server.py` to `yoraito_core.mcp`, and tax-year arithmetic to `yoraito_core.period` where it fits. Keep the tax forms and calculations. See `yoraito-core/docs/ADOPTION.md` and `docs/GENERICITY.md`.
+
+## Development
+
+yoraito-core is a private GitHub repository, pinned by commit in `pyproject.toml` and `uv.lock`. Give git access to it,
+then:
+
+```bash
+uv sync --frozen
+uv run pytest -q
+```
+
+Every test runs with its own data folder and with no AI model (`tests/conftest.py`). A test that needs a model replaces
+`get_llm_call` itself, so results do not depend on what is running on the machine.

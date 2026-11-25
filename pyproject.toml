@@ -12,7 +12,8 @@ dependencies = [
     "fastapi>=0.110",
     "uvicorn>=0.27",
     "python-multipart>=0.0.9",
-    "mcp>=1.0",
+    # mcp.server.mcpserver.MCPServer exists from mcp 2.
+    "mcp>=2.3,<3",
     "pdfplumber>=0.10",
     "reportlab>=4.0",
     "yoraito-core",
@@ -25,6 +26,11 @@ yoraito-tax-mcp = "yoraito_tax.mcp_server:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "pytest-asyncio>=0.23", "httpx>=0.27"]
+
+[tool.uv.sources]
+# yoraito-core is not on PyPI. It comes from GitHub at the commit the README pins (7f1ef75); uv.lock records it.
+# Move to a newer core: change rev, then uv lock --upgrade-package yoraito-core
+yoraito-core = { git = "https://github.com/YoraitoAI/yoraito-core", rev = "7f1ef75599a39549a4960fce4a155922ce0e8fab" }
 
 [project.optional-dependencies]
 ai = ["anthropic>=0.40", "openai>=1.0"]
