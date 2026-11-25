@@ -56,10 +56,14 @@ def tax_create_return(taxpayer_id: str, year: int, filing_status: str = "") -> s
 
 
 @mcp.tool()
-def tax_ingest_document(file_path: str, taxpayer_id: str, year: int) -> str:
-    """Upload and parse a tax document (W-2, 1099, etc.) from a PDF or file path."""
+def tax_ingest_document(file_path: str, taxpayer_id: str, year: int, accept_proposals: bool = False) -> str:
+    """Upload and parse a tax document (W-2, 1099, etc.) from a PDF or file path. Values found under the IRS box
+    labels are used; values a model or a table proposed are returned under "proposed" with their quotes and are used
+    only when accept_proposals is true (after a person has checked them)."""
     store = TaxStore()
-    doc_type, data = parse_pdf(file_path)
+    taxpayer = store.conn.execute("SELECT first_name, last_name FROM taxpayers WHERE id = ?", [taxpayer_id]).fetchone()
+    names = [f"{taxpayer[0]} {taxpayer[1]}", taxpayer[1]] if taxpayer else None
+    doc_type, data = parse_pdf(file_path, names=names)
     years = store.conn.execute("SELECT id FROM tax_years WHERE year = ?", [year]).fetchone()
     if years:
         year_id = years[0]
@@ -77,11 +81,12 @@ def tax_ingest_document(file_path: str, taxpayer_id: str, year: int) -> str:
                                  [taxpayer_id, year_id]).fetchone()
     if returns:
         from yoraito_tax.ingest import items_from_document
-        for item in items_from_document(data, returns[0], doc.id):
+        for item in items_from_document(data, returns[0], doc.id, accept_proposals=accept_proposals):
             store.save_income_item(item)
 
     store.close()
-    return json.dumps({"doc_id": doc.id, "type": doc.type.value, "extracted": data}, indent=2)
+    return json.dumps({"doc_id": doc.id, "type": doc.type.value, "extracted": data,
+                       "proposed": data.get("_proposed", {}), "proposals_used": bool(accept_proposals)}, indent=2)
 
 
 @mcp.tool()

@@ -1,0 +1,263 @@
+"""Document extraction that does not depend on a model, and the model's place beside it.
+
+Every value taken from a document carries where it came from: the box label it was found under and the number as it
+is printed (the quote), the page, and the method.
+
+1. Box labels. IRS information returns print a standard label in each box ("1 Wages, tips, other compensation"). The
+   label is found among the page's words and the amount printed in that box is taken: below the label, or to its right
+   on the same line. Values typed into a fillable PDF are read with pypdf and placed among the words at their field's
+   position, so a fillable form and a printed one go through the same step (method "form_field" or "text").
+2. A model, only for what the boxes did not give, and only as a proposal. The whole text is sent in chunks (nothing is
+   cut off). The model must quote the words each value comes from; a proposal is kept only if the quote is in the
+   document and contains the number. Proposals are kept apart from the values (`_proposed`) and reach a return only
+   when a person confirms them (see ingest.items_from_document).
+3. Before any text goes to a model that is not local, social security numbers, EINs and the names given are replaced
+   by placeholders (redact()).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any, Callable
+
+# Box labels by document type: field -> the box number and label printed in the box (IRS 2025 forms). The number is
+# part of the match, so a form title such as "Interest Income" is not taken for box 1.
+BOX_LABELS: dict[str, dict[str, str]] = {
+    "w2": {
+        "wages": "1 Wages, tips, other compensation",
+        "federal_withheld": "2 Federal income tax withheld",
+        "ss_wages": "3 Social security wages",
+        "ss_withheld": "4 Social security tax withheld",
+        "medicare_wages": "5 Medicare wages and tips",
+        "medicare_withheld": "6 Medicare tax withheld",
+        "ss_tips": "7 Social security tips",
+        "allocated_tips": "8 Allocated tips",
+        "dependent_care_benefits": "10 Dependent care benefits",
+        "state_wages": "16 State wages, tips, etc.",
+        "state_withheld": "17 State income tax",
+        "employer_ein": "b Employer identification number",
+    },
+    "1099_int": {
+        "interest": "1 Interest income",
+        "early_withdrawal_penalty": "2 Early withdrawal penalty",
+        "us_bond_interest": "3 Interest on U.S. Savings Bonds and Treasury obligations",
+        "federal_withheld": "4 Federal income tax withheld",
+        "tax_exempt_interest": "8 Tax-exempt interest",
+        "private_activity_bond_interest": "9 Specified private activity bond interest",
+        "payer_tin": "PAYER'S TIN",
+    },
+    "1099_div": {
+        "total_dividends": "1a Total ordinary dividends",
+        "qualified_dividends": "1b Qualified dividends",
+        "capital_gain_distributions": "2a Total capital gain distr.",
+        "federal_withheld": "4 Federal income tax withheld",
+        "section_199a_dividends": "5 Section 199A dividends",
+        "exempt_interest_dividends": "12 Exempt-interest dividends",
+        "payer_tin": "PAYER'S TIN",
+    },
+    "1099_nec": {
+        "nonemployee_compensation": "1 Nonemployee compensation",
+        "federal_withheld": "4 Federal income tax withheld",
+        "payer_tin": "PAYER'S TIN",
+    },
+}
+ID_FIELDS = {"employer_ein", "payer_tin"}            # identifiers, not amounts
+
+_AMOUNT = re.compile(r"^\(?\$?-?(\d{1,3}(,\d{3})+|\d+)(\.\d{2})?\)?$")
+_EIN = re.compile(r"^\d{2}-\d{7}$")
+_SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b|\b(?<!\d)\d{9}(?!\d)\b")
+_EIN_ANY = re.compile(r"\b\d{2}-\d{7}\b")
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"[^a-z0-9.]+", " ", text.lower().replace("’", "'")).strip()
+
+
+def _tokens(text: str) -> list[str]:
+    return [t for t in _norm(text).replace(".", " ").split() if t]
+
+
+def _is_amount(word: str) -> bool:
+    w = word.strip()
+    if not _AMOUNT.match(w):
+        return False
+    digits = re.sub(r"\D", "", w)
+    # A box number (1, 2, 12) is not an amount: require cents, a thousands comma, or three digits or more
+    return "." in w or "," in w or len(digits) >= 3
+
+
+def _amount(word: str) -> float:
+    w = word.strip().replace("$", "").replace(",", "")
+    negative = w.startswith("(") or w.startswith("-")
+    value = float(w.strip("()-"))
+    return -value if negative else value
+
+
+def _lines(words: list[dict]) -> list[list[dict]]:
+    """Words grouped into lines (similar top), each line left to right."""
+    lines: list[list[dict]] = []
+    for w in sorted(words, key=lambda w: (round(w["top"]), w["x0"])):
+        if lines and abs(lines[-1][0]["top"] - w["top"]) <= 3:
+            lines[-1].append(w)
+        else:
+            lines.append([w])
+    return [sorted(line, key=lambda w: w["x0"]) for line in lines]
+
+
+def _find_label(lines: list[list[dict]], label: str) -> dict | None:
+    """The first place the label's words appear in a row on one line: its box (x0, x1, top, bottom) and text."""
+    want = _tokens(label)
+    for line in lines:
+        toks = [(_tokens(w["text"]), w) for w in line]
+        flat = [(t, w) for ts, w in toks for t in ts]
+        for i in range(len(flat) - len(want) + 1):
+            if [t for t, _ in flat[i:i + len(want)]] == want:
+                ws = [w for _, w in flat[i:i + len(want)]]
+                return {"x0": ws[0]["x0"], "x1": ws[-1]["x1"], "top": min(w["top"] for w in ws),
+                        "bottom": max(w["bottom"] for w in ws), "text": " ".join(dict.fromkeys(w["text"] for w in ws))}
+    return None
+
+
+def _value_near(words: list[dict], label: dict, want_id: bool, others: list[dict]) -> dict | None:
+    """The amount (or identifier) in the label's box: to its right on the same line, else just below the label and
+    starting near its left edge. A value on another label's line, to that label's right, is that label's."""
+    ok = (lambda w: bool(_EIN.match(w["text"]))) if want_id else (lambda w: _is_amount(w["text"]))
+
+    def claimed(w):
+        return any(abs(w["top"] - o["top"]) <= 4 and o["x1"] < w["x0"] <= o["x1"] + 160 for o in others)
+
+    right = [w for w in words if ok(w) and abs(w["top"] - label["top"]) <= 4 and label["x1"] < w["x0"] <= label["x1"] + 160]
+    right = [w for w in right if not any(label["x1"] < o["x0"] < w["x0"] and abs(o["top"] - label["top"]) <= 4
+                                         for o in others)]                # no other label in between
+    if right:
+        return min(right, key=lambda w: w["x0"])
+    below = [w for w in words if ok(w) and label["bottom"] - 1 <= w["top"] <= label["bottom"] + 30
+             and label["x0"] - 20 <= w["x0"] <= label["x0"] + 220 and not claimed(w)]
+    return min(below, key=lambda w: (w["top"] - label["bottom"], abs(w["x0"] - label["x0"]))) if below else None
+
+
+def _field_words(path: str) -> dict[int, list[dict]]:
+    """Values typed into a fillable PDF, as words at their fields' positions (page index -> words)."""
+    try:
+        from pypdf import PdfReader
+    except ImportError:                                      # pragma: no cover - pypdf is a dependency
+        return {}
+    out: dict[int, list[dict]] = {}
+    try:
+        reader = PdfReader(path)
+    except Exception:
+        return {}
+    for index, page in enumerate(reader.pages):
+        height = float(page.mediabox.height)
+        for annot in page.get("/Annots") or []:
+            a = annot.get_object()
+            if a.get("/Subtype") != "/Widget":
+                continue
+            value = a.get("/V")
+            if value is None and "/Parent" in a:
+                value = a["/Parent"].get_object().get("/V")
+            if value is None or not str(value).strip() or str(value).startswith("/"):
+                continue
+            x0, y0, x1, y1 = (float(v) for v in a["/Rect"])
+            out.setdefault(index, []).append({"text": str(value).strip(), "x0": min(x0, x1), "x1": max(x0, x1),
+                                              "top": height - max(y0, y1), "bottom": height - min(y0, y1),
+                                              "field": True})
+    return out
+
+
+def extract_boxes(path: str, doc_type: str) -> dict[str, dict]:
+    """The values found under each box label, field -> {value, quote, page, method}."""
+    import pdfplumber
+    labels = BOX_LABELS.get(doc_type, {})
+    if not labels:
+        return {}
+    found: dict[str, dict] = {}
+    typed = _field_words(path)
+    with pdfplumber.open(path) as pdf:
+        for index, page in enumerate(pdf.pages):
+            words = page.extract_words(keep_blank_chars=False, use_text_flow=False) + typed.get(index, [])
+            lines = _lines([w for w in words if not w.get("field")])
+            places = {field: _find_label(lines, label) for field, label in labels.items() if field not in found}
+            places = {field: where for field, where in places.items() if where}
+            for field, where in places.items():
+                others = [o for f, o in places.items() if f != field]
+                hit = _value_near(words, where, field in ID_FIELDS, others)
+                if not hit:
+                    continue
+                value = hit["text"] if field in ID_FIELDS else _amount(hit["text"])
+                found[field] = {"value": value, "quote": f"{where['text']} {hit['text']}", "page": index + 1,
+                                "method": "form_field" if hit.get("field") else "text"}
+    return found
+
+
+def redact(text: str, names: list[str] | None = None) -> str:
+    """Social security numbers, EINs and the given names replaced by placeholders."""
+    text = _SSN.sub("[SSN]", text)
+    text = _EIN_ANY.sub("[EIN]", text)
+    for name in sorted({n.strip() for n in (names or []) if n and len(n.strip()) > 1}, key=len, reverse=True):
+        text = re.sub(re.escape(name), "[NAME]", text, flags=re.IGNORECASE)
+    return text
+
+
+def chunks(text: str, size: int = 6000) -> list[str]:
+    """The text in pieces of at most `size` characters, split at line ends. Nothing is dropped."""
+    pieces, current = [], ""
+    for line in text.splitlines(keepends=True):
+        while len(line) > size:
+            if current:
+                pieces.append(current)
+                current = ""
+            pieces.append(line[:size])
+            line = line[size:]
+        if len(current) + len(line) > size:
+            pieces.append(current)
+            current = ""
+        current += line
+    if current.strip():
+        pieces.append(current)
+    return pieces
+
+
+def _quote_holds(quote: str, value: Any, text: str) -> bool:
+    """The quote is in the text (whitespace and case aside) and shows the number."""
+    q = " ".join(str(quote).split()).lower()
+    if not q or q not in " ".join(text.split()).lower():
+        return False
+    if isinstance(value, (int, float)):
+        digits = re.sub(r"\D", "", f"{abs(value):.2f}").rstrip("0").rstrip(".") or "0"
+        whole = re.sub(r"\D", "", str(int(abs(value))))
+        q_digits = re.sub(r"\D", "", q)
+        return whole in q_digits or digits in q_digits
+    return str(value).lower() in q
+
+
+def model_proposals(text: str, doc_type: str, llm: Callable[[str, str], str], local: bool,
+                    names: list[str] | None = None, wanted: list[str] | None = None) -> dict:
+    """Values a model proposes, each with the words it quoted, kept only when the quote is in the (redacted) text.
+
+    Returns {"proposed": {field: {value, quote, chunk}}, "chunks": n, "redacted": bool, "rejected": [field, ...]}.
+    """
+    sent = text if local else redact(text, names)
+    pieces = chunks(sent)
+    fields = ", ".join(wanted or list(BOX_LABELS.get(doc_type, {})) or ["any tax amounts"])
+    system = ("You read US tax documents. Return only JSON: an object whose keys are field names and whose values are "
+              '{"value": <number or text>, "quote": "<the exact words from the document the value comes from, '
+              'including the number>"}. Leave out anything you cannot quote. No explanation.')
+    proposed: dict[str, dict] = {}
+    rejected: list[str] = []
+    for n, piece in enumerate(pieces, 1):
+        prompt = f"Document type: {doc_type}. Fields wanted: {fields}.\nPart {n} of {len(pieces)}:\n{piece}"
+        try:
+            reply = llm(system, prompt)
+            data = json.loads(reply[reply.find("{"):reply.rfind("}") + 1])
+        except Exception:
+            continue
+        for field, entry in data.items():
+            if field in proposed or not isinstance(entry, dict) or entry.get("value") is None:
+                continue
+            if _quote_holds(entry.get("quote", ""), entry["value"], piece):
+                proposed[field] = {"value": entry["value"], "quote": " ".join(str(entry["quote"]).split()), "chunk": n}
+            else:
+                rejected.append(field)
+    return {"proposed": proposed, "chunks": len(pieces), "redacted": not local, "rejected": rejected}

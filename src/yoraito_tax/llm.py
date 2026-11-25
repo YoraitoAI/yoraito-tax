@@ -40,6 +40,24 @@ def list_local_models(base_url: str) -> list[str]:
         return []
 
 
+def llm_is_local() -> bool:
+    """Whether the model get_llm_call would use runs on this machine (Ollama or a localhost URL). Anything else is
+    treated as a cloud model: document text is redacted before it is sent. YORAITO_AI_REDACT=always redacts for local
+    models too."""
+    if os.environ.get("YORAITO_AI_REDACT", "").lower() == "always":
+        return False
+    provider = os.environ.get("YORAITO_AI_PROVIDER", "auto").lower()
+    api_key = os.environ.get("YORAITO_AI_API_KEY", "")
+    base_url = os.environ.get("YORAITO_AI_BASE_URL", "")
+    if provider == "ollama":
+        return True
+    if provider == "anthropic" or api_key.startswith("sk-ant-"):
+        return False
+    if base_url:
+        return _is_local(base_url)
+    return not api_key                       # auto with no key and no URL: the local Ollama
+
+
 def get_llm_call() -> Callable[[str, str], str] | None:
     provider = os.environ.get("YORAITO_AI_PROVIDER", "auto").lower()
     api_key = os.environ.get("YORAITO_AI_API_KEY", "")

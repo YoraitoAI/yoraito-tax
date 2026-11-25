@@ -51,6 +51,8 @@ def main(argv=None):
     ing.add_argument("file", help="PDF or CSV file")
     ing.add_argument("--taxpayer-id", required=True)
     ing.add_argument("--year", type=int, required=True)
+    ing.add_argument("--accept-proposals", action="store_true",
+                     help="Use the values a model or a table proposed (shown with their quotes) after checking them")
 
     # calculate
     calc = sub.add_parser("calculate", help="Calculate tax return")
@@ -179,13 +181,15 @@ def main(argv=None):
 
     elif args.cmd == "ingest":
         store = TaxStore()
-        doc_type, data = parse_pdf(args.file)
         # Find taxpayer and tax year
         taxpayer = store.conn.execute("SELECT * FROM taxpayers WHERE id = ?", [args.taxpayer_id]).fetchone()
         if not taxpayer:
             print("Taxpayer not found.")
             store.close()
             return
+        tp = dict(zip([d[0] for d in store.conn.description], taxpayer))
+        doc_type, data = parse_pdf(args.file, names=[f"{tp.get('first_name', '')} {tp.get('last_name', '')}".strip(),
+                                                     tp.get("last_name", "")])
         years = store.conn.execute("SELECT id FROM tax_years WHERE year = ?", [args.year]).fetchone()
         if not years:
             year_id = gen_id()
@@ -207,11 +211,14 @@ def main(argv=None):
                                      [args.taxpayer_id, year_id]).fetchone()
         if returns:
             from .ingest import items_from_document
-            for item in items_from_document(data, returns[0], doc.id):
+            for item in items_from_document(data, returns[0], doc.id, accept_proposals=args.accept_proposals):
                 store.save_income_item(item)
 
         store.close()
         print(f"Ingested document: {doc.type.value} (id: {doc.id})")
+        for field, p in (data.get("_proposed") or {}).items():
+            state = "used" if args.accept_proposals else "not used: check it, then ingest with --accept-proposals"
+            print(f"  Proposed {field} = {p['value']} ({p['method']}: \"{p['quote']}\") - {state}")
         print(f"Extracted data: {json.dumps(data, indent=2)[:500]}")
 
     elif args.cmd == "calculate":

@@ -1,12 +1,13 @@
 """Document parser for yoraito-tax. Parses W-2, 1099, K-1, etc. from PDF/CSV.
 
-Extraction strategy (no regex, no keyword matching):
-1. LLM-based extraction (primary) - AI understands document structure
-2. AcroForm field extraction (secondary) - structured PDF form fields
-3. Table structure extraction (tertiary) - pdfplumber table cells
+parse_pdf (the ingest path) takes values without a model first: the amount printed under each IRS box label, from
+the page text or from the values typed into a fillable PDF (extract.extract_boxes), each with the label and number as
+its quote. A model is asked only for what the boxes did not give, on the whole text in chunks, redacted when the model
+is not local; its values are proposals (`_proposed`), kept only when their quote is in the document, and they reach a
+return only when a person confirms them. Table cells and unnamed form fields are proposals too.
 
-Keyword matching and regex have been removed because they are brittle.
-If no LLM is available and the PDF has no form fields, extraction is best-effort.
+parse_w2, parse_1099_int, parse_1099_div and parse_1099_nec are text helpers outside the ingest path; their values are
+not checked against the document.
 """
 
 from __future__ import annotations
@@ -27,6 +28,13 @@ def detect_document_type(text: str) -> DocumentType:
     form titles are standardized by the IRS.
     """
     text_lower = text.lower()
+    # Form titles only: a W-2 that mentions unemployment or a student loan is still a W-2
+    if "1099-int" in text_lower:
+        return DocumentType.FORM_1099_INT
+    if "1099-div" in text_lower:
+        return DocumentType.FORM_1099_DIV
+    if "1099-nec" in text_lower:
+        return DocumentType.FORM_1099_NEC
     if "w-2" in text_lower or "wage and tax statement" in text_lower:
         return DocumentType.W2
     if "1099-int" in text_lower or "interest income" in text_lower:
@@ -37,14 +45,14 @@ def detect_document_type(text: str) -> DocumentType:
         return DocumentType.FORM_1099_NEC
     if "1099-misc" in text_lower:
         return DocumentType.FORM_1099_MISC
-    if "1099-g" in text_lower or "unemployment" in text_lower:
+    if "1099-g" in text_lower or "certain government payments" in text_lower:
         return DocumentType.FORM_1099_G
     if "1099-r" in text_lower or "distributions from pensions" in text_lower:
         return DocumentType.FORM_1099_R
+    if "1098-e" in text_lower or "student loan interest statement" in text_lower:
+        return DocumentType.FORM_1098_E
     if "1098" in text_lower and "mortgage" in text_lower:
         return DocumentType.FORM_1098
-    if "1098-e" in text_lower or "student loan" in text_lower:
-        return DocumentType.FORM_1098_E
     if "k-1" in text_lower or "schedule k-1" in text_lower:
         return DocumentType.K1
     return DocumentType.OTHER
@@ -92,7 +100,7 @@ def _extract_acroform_fields(path: str) -> dict:
     This is the most reliable non-LLM extraction method.
     """
     try:
-        from PyPDF2 import PdfReader
+        from pypdf import PdfReader
         reader = PdfReader(path)
         fields = reader.get_fields()
         if fields:
@@ -249,45 +257,51 @@ def parse_1099_nec(text: str) -> dict:
     return _extract_with_fallback(text, DocumentType.FORM_1099_NEC)
 
 
-def parse_pdf(path: str) -> tuple:
-    """Parse a PDF tax document. Returns (doc_type, extracted_data)."""
+def parse_pdf(path: str, names: list[str] | None = None) -> tuple:
+    """Parse a PDF tax document. Returns (doc_type, extracted_data).
+
+    extracted_data holds the values found under the IRS box labels (field -> value), `_sources` (field -> label and
+    number as printed, page, method) and, for what the boxes did not give, `_proposed` (field -> value, quote, method):
+    a model's quoted proposals, table cells or unnamed form fields, which count only once a person confirms them.
+    names (the taxpayer's, the employer's) are redacted before any text goes to a model that is not local.
+    """
+    from .extract import BOX_LABELS, ID_FIELDS, extract_boxes, model_proposals
+    from .llm import llm_is_local
     try:
         import pdfplumber
     except ImportError:
         raise ImportError("pdfplumber required. Install: pip install pdfplumber")
 
     text = _extract_text_from_pdf(path)
-    tables = _extract_tables_from_pdf(path)
-    acroform = _extract_acroform_fields(path)
-
     doc_type = detect_document_type(text)
-
-    parsers = {
-        DocumentType.W2: lambda t: _extract_with_fallback(t, DocumentType.W2, tables, acroform),
-        DocumentType.FORM_1099_INT: lambda t: _extract_with_fallback(t, DocumentType.FORM_1099_INT, tables, acroform),
-        DocumentType.FORM_1099_DIV: lambda t: _extract_with_fallback(t, DocumentType.FORM_1099_DIV, tables, acroform),
-        DocumentType.FORM_1099_NEC: lambda t: _extract_with_fallback(t, DocumentType.FORM_1099_NEC, tables, acroform),
-    }
-
-    parser = parsers.get(doc_type)
-    if parser:
-        data = parser(text)
-    else:
-        data = {"raw_text": text[:5000]}
-
+    boxes = extract_boxes(path, doc_type.value)
+    data: dict = {field: found["value"] for field, found in boxes.items()}
+    data["_sources"] = boxes
+    proposed: dict = {}
+    wanted = [f for f in BOX_LABELS.get(doc_type.value, {}) if f not in boxes and f not in ID_FIELDS]
+    if wanted or doc_type.value not in BOX_LABELS:
+        llm = get_llm_call()
+        if llm is not None:
+            result = model_proposals(text, doc_type.value, llm, llm_is_local(), names, wanted or None)
+            proposed.update({f: {**p, "method": "model"} for f, p in result["proposed"].items() if f not in boxes})
+            data["_model"] = {"chunks": result["chunks"], "redacted": result["redacted"], "rejected": result["rejected"]}
+        for field, value in _table_extract(text, doc_type, _extract_tables_from_pdf(path)).items():
+            proposed.setdefault(field, {"value": value, "quote": field.replace("_", " "), "method": "table"})
+        for field, value in _acroform_to_standard(_extract_acroform_fields(path)).items():
+            if field not in boxes:
+                proposed.setdefault(field, {"value": value, "quote": f"form field {field}", "method": "form_field_name"})
+    if proposed:
+        data["_proposed"] = proposed
+    if doc_type.value not in BOX_LABELS:
+        data["raw_text"] = text[:5000]
+        if len(text) > 5000:
+            data["_raw_text_chars"] = len(text)            # raw_text is a preview; the model saw all of it
     data["_document_type"] = doc_type.value
     try:
         with pdfplumber.open(path) as pdf:
             data["_page_count"] = len(pdf.pages)
     except Exception:
         data["_page_count"] = 1
-
-    # If extraction failed and LLM is available, try harder
-    if not data or len([k for k in data if not k.startswith("_")]) < 2:
-        llm_result = _llm_extract(text, doc_type)
-        if llm_result:
-            data.update(llm_result)
-
     return doc_type, data
 
 

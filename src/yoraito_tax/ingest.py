@@ -36,9 +36,17 @@ def is_payment(item: dict) -> bool:
     return item.get("type") in PAYMENT_TYPES
 
 
-def items_from_document(data: dict, return_id: str, doc_id: str) -> list[IncomeItem]:
-    """The return items a document's extracted fields give, each linked to the document."""
+def items_from_document(data: dict, return_id: str, doc_id: str, accept_proposals: bool | list = False) -> list[IncomeItem]:
+    """The return items a document's extracted fields give, each linked to the document.
+
+    Values in data["_proposed"] (a model's quoted proposals, table cells) are used only when a person confirmed them:
+    accept_proposals=True for all of them, or a list of the confirmed field names.
+    """
     items: list[IncomeItem] = []
+    proposed = data.get("_proposed") or {}
+    if accept_proposals and proposed:
+        accepted = proposed if accept_proposals is True else {f: p for f, p in proposed.items() if f in accept_proposals}
+        data = {**{f: p["value"] for f, p in accepted.items()}, **data}
 
     def add(kind: str, value: Any, description: str):
         money = amount(value)
