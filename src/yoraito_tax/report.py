@@ -21,11 +21,70 @@ BLUE = HexColor("#4361ee")
 GREY = HexColor("#666666")
 
 
-def generate_1040_pdf(store, return_id: str, output_path: str) -> str:
-    """Generate an IRS-acceptable 1040 PDF for a tax return.
+def _row(store, sql: str, params: list) -> dict | None:
+    row = store.conn.execute(sql, params).fetchone()
+    return dict(zip([d[0] for d in store.conn.description], row)) if row else None
 
-    Produces a form-like layout with proper sections, line numbers, and formatting.
+
+def _digits(value) -> str:
+    digits = "".join(ch for ch in str(value or "") if ch.isdigit())
+    return digits if len(digits) == 9 else ""
+
+
+def official_1040(store, return_id: str, output_path: str, header: dict | None = None, state: str = "") -> dict:
+    """The return on the IRS's own Form 1040 for its tax year, filled from the stored return.
+
+    The return is calculated the way `yoraito-tax calculate` does it. The taxpayer's name, address, SSN and dependents
+    come from the store; header adds or overrides details the store does not hold (spouse, digital assets answer,
+    occupation, phone). Returns the path, the 1040 lines with their sources, and what is left to complete by hand.
     """
+    from .calculator import calculate_full_return
+    from .forms import fill_1040, form_1040
+
+    ret = _row(store, "SELECT * FROM tax_returns WHERE id = ?", [return_id])
+    if not ret:
+        raise ValueError("Return not found")
+    taxpayer = _row(store, "SELECT * FROM taxpayers WHERE id = ?", [ret["taxpayer_id"]]) or {}
+    income_items = store.get_income_items(return_id)
+    year = store.return_year(return_id) or 2025
+    result = calculate_full_return(filing_status=ret["filing_status"], income_items=income_items,
+                                   deductions_list=store.get_deductions(return_id),
+                                   credits_list=store.get_credits(return_id), use_standard=True, state=state,
+                                   tax_year=year)
+    doc_ids = sorted({i["source_doc_id"] for i in income_items if i.get("source_doc_id")})
+    document_types = {}
+    if doc_ids:
+        marks = ", ".join("?" for _ in doc_ids)
+        rows = store.conn.execute(f"SELECT id, type FROM documents WHERE id IN ({marks})", doc_ids).fetchall()
+        document_types = {row[0]: row[1] for row in rows}
+    form = form_1040(result, income_items, document_types)
+
+    dependents = store.conn.execute("SELECT first_name, last_name, ssn_encrypted, relationship, months_lived, "
+                                    "is_student, is_disabled FROM dependents WHERE taxpayer_id = ?",
+                                    [ret["taxpayer_id"]]).fetchall()
+    details = {"first_name": taxpayer.get("first_name"), "last_name": taxpayer.get("last_name"),
+               "ssn": _digits(taxpayer.get("ssn_encrypted")), "address": taxpayer.get("address"),
+               "city": taxpayer.get("city"), "state": taxpayer.get("state"), "zip": taxpayer.get("zip"),
+               "dependents": [{"first_name": d[0], "last_name": d[1], "ssn": _digits(d[2]), "relationship": d[3],
+                               "lived_with_you": (d[4] or 0) > 6, "student": bool(d[5]), "disabled": bool(d[6])}
+                              for d in dependents]}
+    details.update(header or {})
+    filled = fill_1040(form, details, output_path)
+    return {"path": filled["path"], "tax_year": year, "lines": form["lines"], "to_complete": filled["to_complete"]}
+
+
+def generate_1040_pdf(store, return_id: str, output_path: str) -> str:
+    """The return as a PDF: the IRS's own Form 1040 when the tax year's form is bundled (see forms.FORM_FILES), else
+    the summary layout. Use official_1040 for the lines and what is left to complete."""
+    from .forms import available_years
+    year = store.return_year(return_id) or 2025
+    if year in available_years():
+        return official_1040(store, return_id, output_path)["path"]
+    return generate_summary_pdf(store, return_id, output_path)
+
+
+def generate_summary_pdf(store, return_id: str, output_path: str) -> str:
+    """A one-page summary of the return's items and calculations, laid out by 1040 line. It is not the IRS form."""
     ret = store.conn.execute("SELECT * FROM tax_returns WHERE id = ?", [return_id]).fetchone()
     if not ret:
         raise ValueError("Return not found")
@@ -56,7 +115,7 @@ def generate_1040_pdf(store, return_id: str, output_path: str) -> str:
     small = ParagraphStyle('Small', parent=normal, fontSize=7.5, textColor=GREY)
 
     # Header
-    story.append(Paragraph(f"Form 1040 — U.S. Individual Income Tax Return ({year})", title_style))
+    story.append(Paragraph(f"Form 1040 summary ({year}): not the IRS form", title_style))
     story.append(Paragraph("Department of the Treasury — Internal Revenue Service", small))
     story.append(Spacer(1, 6))
 

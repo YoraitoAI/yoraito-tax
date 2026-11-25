@@ -17,6 +17,7 @@ dependencies = [
     "pdfplumber>=0.10",
     "reportlab>=4.0",
     "yoraito-core",
+    "pypdf>=6.21",
 ]
 
 [project.scripts]

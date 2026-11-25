@@ -198,6 +198,7 @@ Build from scratch, but reuse shared Yoraito infrastructure for faster developme
 - pdfplumber (MIT) — W-2/1099 PDF extraction (already in recon)
 - pytesseract (Apache-2.0) — OCR for scanned documents (already in recon)
 - reportlab (BSD) — PDF form generation (already in model-diff)
+- pypdf (BSD) — fills the IRS fillable forms (bundled in src/yoraito_tax/data/irs/)
 - Shoobx/pyocf (MIT) — OCF data interchange
 
 ### yoraito-core integration
@@ -390,6 +391,10 @@ Build from scratch, but reuse shared Yoraito infrastructure for faster developme
 - Form 8960 (NIIT)
 - Form 8962 (Premium Tax Credit)
 - Output: PDF (IRS-acceptable format), JSON, CSV
+- Done: Form 1040 for 2025 on the IRS's own fillable PDF (`forms.py`). Every line is in whole dollars with the
+  documents or form it came from; the form's own sums are worked from its rounded lines; and a list says what is
+  left to complete by hand (digital assets answer, missing SSNs, signature). A year whose IRS form is not bundled
+  yet gets the summary layout (`report.generate_summary_pdf`). The schedules come next.
 
 ### 7. Bulk Submissions (For CPAs / Tax Preparers)
 - Prepare returns for multiple clients

@@ -165,13 +165,20 @@ def tax_explain(concept: str) -> str:
 
 @mcp.tool()
 def tax_generate_forms(return_id: str, output_path: str = "return.pdf") -> str:
-    """Generate 1040 PDF + schedules."""
+    """Generate the return as a PDF: the IRS Form 1040 for the tax year when it is bundled (with its lines in whole
+    dollars, where each came from, and what is left to complete by hand), else the summary layout."""
     store = TaxStore()
     try:
-        from yoraito_tax.report import generate_1040_pdf
+        from yoraito_tax.forms import available_years
+        from yoraito_tax.report import generate_1040_pdf, official_1040
+        if (store.return_year(return_id) or 2025) in available_years():
+            done = official_1040(store, return_id, output_path)
+            store.close()
+            return json.dumps({"status": "generated", "path": done["path"], "form": "IRS Form 1040",
+                               "lines": done["lines"], "to_complete": done["to_complete"]}, indent=2)
         path = generate_1040_pdf(store, return_id, output_path)
         store.close()
-        return json.dumps({"status": "generated", "path": path}, indent=2)
+        return json.dumps({"status": "generated", "path": path, "form": "summary"}, indent=2)
     except Exception as e:
         store.close()
         return json.dumps({"status": "error", "error": str(e)}, indent=2)

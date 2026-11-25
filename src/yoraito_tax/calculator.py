@@ -820,4 +820,5 @@ def calculate_full_return(
         "self_employment": {"net_profit": se_income, "se_tax": se_tax} if se_gross_receipts > 0 else None,
         "schedule_se": schedule_se_result if se_income else None,
         "medicare_wages": medicare_wages, "net_investment_income": net_investment_income,
+        "rental_net": rental_net,
     }
