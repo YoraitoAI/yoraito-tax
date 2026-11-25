@@ -68,6 +68,7 @@ def official_1040(store, return_id: str, output_path: str, header: dict | None =
                "dependents": [{"first_name": d[0], "last_name": d[1], "ssn": _digits(d[2]), "relationship": d[3],
                                "lived_with_you": (d[4] or 0) > 6, "student": bool(d[5]), "disabled": bool(d[6])}
                               for d in dependents]}
+    details.update(store.get_answers(return_id))         # questions answered in the web app
     details.update(header or {})
     filled = fill_1040(form, details, output_path)
     from .history import snapshot_return

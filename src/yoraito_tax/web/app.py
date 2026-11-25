@@ -34,6 +34,89 @@ def index():
     return HTMLResponse(content="<h1>yoraito-tax</h1><p>Frontend not found.</p>")
 
 
+@app.get("/classic", response_class=HTMLResponse)
+def classic():
+    """The earlier single page (taxpayer, return, upload, calculate, export forms)."""
+    return HTMLResponse(content=(static_dir / "classic.html").read_text(encoding="utf-8"))
+
+
+# The questions the IRS forms ask that no document answers, and the form each belongs to
+QUESTIONS = [
+    ("digital_assets", "1040", "At any time during the year, did you receive, sell, exchange or otherwise dispose of a "
+                               "digital asset?"),
+    ("foreign_accounts", "schedule_b", "Did you have a financial interest in or signature authority over a financial "
+                                       "account in a foreign country?"),
+    ("foreign_trust", "schedule_b", "Did you receive a distribution from, or were you the grantor of or transferor to, "
+                                    "a foreign trust?"),
+    ("qof_disposal", "schedule_d", "Did you dispose of any investment in a qualified opportunity fund?"),
+]
+
+
+@app.get("/api/returns")
+def list_returns():
+    """Every return with its taxpayer, year, status, the result and how many documents are still to review."""
+    from yoraito_tax.returns import calculate_stored_return
+    store = TaxStore()
+    try:
+        rows = store.conn.execute(
+            "SELECT r.id, r.filing_status, r.status, y.year, t.first_name, t.last_name FROM tax_returns r "
+            "JOIN taxpayers t ON t.id = r.taxpayer_id JOIN tax_years y ON y.id = r.tax_year_id "
+            "ORDER BY t.last_name, t.first_name, y.year DESC").fetchall()
+        out = []
+        for rid, status_f, status, year, first, last in rows:
+            try:
+                result = calculate_stored_return(store, rid)
+                refund, to_review = result["refund_or_owed"], len(result["unreviewed_documents"])
+            except ValueError:
+                refund, to_review = None, 0
+            out.append({"id": rid, "name": f"{first} {last}".strip(), "year": year, "filing_status": status_f,
+                        "status": status, "refund_or_owed": refund, "to_review": to_review})
+    finally:
+        store.close()
+    return JSONResponse(content=out)
+
+
+@app.get("/api/returns/{return_id}")
+def get_return(return_id: str):
+    """One return for the web journey: totals, every 1040 line with where it came from, the schedules, the documents
+    and their review, the checks, and the questions with their answers."""
+    from yoraito_tax.assistant import return_facts
+    store = TaxStore()
+    try:
+        facts = return_facts(store, return_id)
+        answers = store.get_answers(return_id)
+        row = store.conn.execute("SELECT t.id, t.first_name, t.last_name FROM tax_returns r JOIN taxpayers t "
+                                 "ON t.id = r.taxpayer_id WHERE r.id = ?", [return_id]).fetchone()
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    finally:
+        store.close()
+    questions = [{"key": k, "form": form, "text": text, "answer": answers.get(k)}
+                 for k, form, text in QUESTIONS if form == "1040" or form in facts["schedules"]]
+    facts["to_complete"] = [n for n in facts["to_complete"]
+                            if not any(answers.get(k) is not None and k_word in n for k, k_word in (
+                                ("digital_assets", "Digital assets"), ("foreign_accounts", "Schedule B Part III"),
+                                ("qof_disposal", "opportunity fund")))]
+    return JSONResponse(content=__import__("json").loads(__import__("json").dumps(
+        {"id": return_id, "taxpayer_id": row[0], "name": f"{row[1]} {row[2]}".strip(), **facts,
+         "questions": questions}, default=str)))
+
+
+@app.post("/api/returns/{return_id}/answers")
+def answer_questions(return_id: str, payload: dict = Body(default={})):
+    """Answers to the return's questions: {"digital_assets": false, ...}. Only the known questions are kept."""
+    known = {k for k, _, _ in QUESTIONS}
+    store = TaxStore()
+    try:
+        for key, value in payload.items():
+            if key in known and (value is None or isinstance(value, bool)):
+                store.set_answer(return_id, key, value)
+        answers = store.get_answers(return_id)
+    finally:
+        store.close()
+    return JSONResponse(content=answers)
+
+
 @app.post("/api/taxpayer")
 def create_taxpayer(first_name: str = Form(...), last_name: str = Form(...),
                     filing_status: str = Form("single"), ssn: str = Form(""),
@@ -65,7 +148,7 @@ def create_return(taxpayer_id: str = Form(...), year: int = Form(...), filing_st
     if not taxpayer:
         store.close()
         raise HTTPException(status_code=404, detail="Taxpayer not found")
-    fs = filing_status or taxpayer[7]
+    fs = filing_status or store.conn.execute("SELECT filing_status FROM taxpayers WHERE id = ?", [taxpayer_id]).fetchone()[0]
     from yoraito_tax.models import TaxReturn
     tax_return = TaxReturn(id=str(uuid.uuid4())[:8], taxpayer_id=taxpayer_id, tax_year_id=year_id, filing_status=fs)
     store.save_return(tax_return)

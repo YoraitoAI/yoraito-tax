@@ -80,7 +80,7 @@ def tax_create_return(taxpayer_id: str, year: int, filing_status: str = "") -> s
     if not taxpayer:
         store.close()
         return json.dumps({"error": "Taxpayer not found"})
-    fs = filing_status or taxpayer[7]
+    fs = filing_status or store.conn.execute("SELECT filing_status FROM taxpayers WHERE id = ?", [taxpayer_id]).fetchone()[0]
     from yoraito_tax.models import TaxReturn, ReturnStatus
     tax_return = TaxReturn(id=str(uuid.uuid4())[:8], taxpayer_id=taxpayer_id, tax_year_id=year_id,
                            filing_status=fs, status="draft")

@@ -144,6 +144,12 @@ class TaxStore:
         """)
         # The review step (returns.review_document): existing stores get the column with every document to review
         self.conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS review_status VARCHAR DEFAULT 'to_review'")
+        # Answers to the return's questions (digital assets, foreign accounts, ...), for the IRS forms
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS return_answers (
+                return_id VARCHAR NOT NULL, key VARCHAR NOT NULL, value JSON, PRIMARY KEY (return_id, key)
+            )
+        """)
         self._protect_stored_ssns()
 
     def _protect_stored_ssns(self):
@@ -192,6 +198,15 @@ class TaxStore:
                 except ValueError:
                     pass
         return docs
+
+    def get_answers(self, return_id: str) -> dict:
+        rows = self.conn.execute("SELECT key, value FROM return_answers WHERE return_id = ?", [return_id]).fetchall()
+        return {k: __import__("json").loads(v) for k, v in rows}
+
+    def set_answer(self, return_id: str, key: str, value):
+        self.conn.execute("INSERT INTO return_answers (return_id, key, value) VALUES (?, ?, ?) "
+                          "ON CONFLICT (return_id, key) DO UPDATE SET value = excluded.value",
+                          [return_id, key, __import__("json").dumps(value)])
 
     def get_dependents(self, taxpayer_id: str) -> list[dict]:
         rows = self.conn.execute("SELECT * FROM dependents WHERE taxpayer_id = ?", [taxpayer_id]).fetchall()

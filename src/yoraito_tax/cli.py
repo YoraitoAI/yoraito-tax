@@ -181,7 +181,7 @@ def main(argv=None):
             print("Taxpayer not found.")
             store.close()
             return
-        filing_status = args.filing_status or taxpayer[7]  # default from taxpayer
+        filing_status = args.filing_status or store.conn.execute("SELECT filing_status FROM taxpayers WHERE id = ?", [args.taxpayer_id]).fetchone()[0]  # default from taxpayer
         tax_return = TaxReturn(
             id=gen_id(), taxpayer_id=args.taxpayer_id, tax_year_id=year_id,
             filing_status=filing_status, status="draft", created_at=datetime.now().isoformat(),
@@ -386,7 +386,6 @@ def main(argv=None):
             returns = store.conn.execute("SELECT id FROM tax_returns WHERE taxpayer_id = ? AND tax_year_id = ?",
                                          [tp_id, year_id]).fetchone()
             if not returns:
-                from .models import TaxReturn
                 ret = TaxReturn(id=str(uuid.uuid4())[:8], taxpayer_id=tp_id, tax_year_id=year_id, filing_status="single")
                 store.save_return(ret)
                 return_id = ret.id

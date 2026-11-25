@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>yoraito-tax — Tax Preparation</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f7; color: #1a1a2e; }
+  .container { max-width: 1000px; margin: 0 auto; padding: 20px; }
+  header { text-align: center; margin-bottom: 30px; }
+  header h1 { font-size: 2rem; color: #1a1a2e; }
+  .subtitle { color: #666; margin-top: 5px; }
+  .card { background: white; border-radius: 12px; padding: 20px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+  .card h3 { color: #4361ee; margin-bottom: 15px; }
+  .btn { background: #4361ee; color: white; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; margin: 5px; }
+  .btn:hover { background: #3a56d4; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-secondary { background: #6c757d; }
+  .btn-success { background: #28a745; }
+  input, select { padding: 8px; border: 1px solid #ccc; border-radius: 6px; margin: 5px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+  th, td { border: 1px solid #ddd; padding: 8px; text-align: left; font-size: 0.9rem; }
+  th { background: #f0f0f0; }
+  .form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .result { background: #f8f9fa; border-radius: 8px; padding: 15px; margin-top: 10px; }
+  .result h4 { color: #4361ee; margin-bottom: 10px; }
+  .result-line { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #eee; }
+  .result-line:last-child { border-bottom: none; font-weight: bold; }
+  .loading { text-align: center; padding: 20px; display: none; }
+  .spinner { border: 4px solid #f3f3f3; border-top: 4px solid #4361ee; border-radius: 50%; width: 30px; height: 30px; animation: spin 1s linear infinite; margin: 0 auto 10px; }
+  @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+  .status { padding: 10px; border-radius: 6px; margin: 10px 0; }
+  .status.success { background: #d4edda; color: #155724; }
+  .status.error { background: #f8d7da; color: #721c24; }
+  .status.info { background: #e7f3ff; color: #004085; }
+  .upload-area { border: 2px dashed #ccc; border-radius: 12px; padding: 30px; text-align: center; margin: 15px 0; }
+  .upload-area:hover { border-color: #4361ee; }
+  .doc-list { margin-top: 10px; }
+  .doc-item { padding: 8px; background: #f0f0f0; border-radius: 6px; margin: 5px 0; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>yoraito-tax</h1>
+    <p class="subtitle">US Tax Preparation (Form 1040) — Free, Local, AI-Powered</p>
+  </header>
+
+  <!-- Step 1: Create Taxpayer -->
+  <div class="card">
+    <h3>Step 1: Create Taxpayer</h3>
+    <div class="form-row">
+      <input type="text" id="first-name" placeholder="First name">
+      <input type="text" id="last-name" placeholder="Last name">
+      <select id="filing-status">
+        <option value="single">Single</option>
+        <option value="married_filing_jointly">Married Filing Jointly</option>
+        <option value="married_filing_separately">Married Filing Separately</option>
+        <option value="head_of_household">Head of Household</option>
+      </select>
+      <input type="text" id="state" placeholder="State (e.g., CA)" style="width:80px">
+      <button class="btn" onclick="createTaxpayer()">Create</button>
+    </div>
+    <div id="taxpayer-result"></div>
+  </div>
+
+  <!-- Step 2: Create Return -->
+  <div class="card">
+    <h3>Step 2: Create Tax Return</h3>
+    <div class="form-row">
+      <input type="text" id="taxpayer-id" placeholder="Taxpayer ID">
+      <input type="number" id="tax-year" placeholder="Year" value="2025" style="width:80px">
+      <button class="btn" onclick="createReturn()">Create Return</button>
+    </div>
+    <div id="return-result"></div>
+  </div>
+
+  <!-- Step 3: Upload Documents -->
+  <div class="card">
+    <h3>Step 3: Upload Tax Documents</h3>
+    <div class="upload-area" onclick="document.getElementById('doc-file').click()">
+      <p>Click to upload W-2, 1099, or other tax documents (PDF)</p>
+      <input type="file" id="doc-file" accept=".pdf,.csv" style="display:none" onchange="uploadDoc()">
+    </div>
+    <div id="doc-result"></div>
+    <div id="doc-list" class="doc-list"></div>
+  </div>
+
+  <!-- Step 4: Calculate -->
+  <div class="card">
+    <h3>Step 4: Calculate Tax</h3>
+    <div class="form-row">
+      <input type="text" id="calc-return-id" placeholder="Return ID">
+      <input type="text" id="calc-state" placeholder="State (e.g., CA)" style="width:80px">
+      <button class="btn" onclick="calculate()">Calculate</button>
+      <button class="btn btn-secondary" onclick="suggestDeductions()">AI Suggest Deductions</button>
+      <button class="btn btn-secondary" onclick="checkCompliance()">AI Check Compliance</button>
+    </div>
+    <div class="loading" id="loading">
+      <div class="spinner"></div>
+      <p>Calculating...</p>
+    </div>
+    <div id="calc-result"></div>
+  </div>
+
+  <!-- Step 5: Export -->
+  <div class="card">
+    <h3>Step 5: Export</h3>
+    <div class="form-row">
+      <input type="text" id="export-return-id" placeholder="Return ID">
+      <button class="btn btn-success" onclick="exportPDF()">Export PDF (1040)</button>
+      <button class="btn btn-success" onclick="exportEvidence()">Export Evidence Pack</button>
+      <button class="btn btn-secondary" onclick="generateReport()">Generate Report</button>
+    </div>
+    <div id="export-result"></div>
+  </div>
+</div>
+
+<script>
+  let currentTaxpayerId = null;
+  let currentReturnId = null;
+
+  async function createTaxpayer() {
+    const firstName = document.getElementById('first-name').value;
+    const lastName = document.getElementById('last-name').value;
+    const filingStatus = document.getElementById('filing-status').value;
+    const state = document.getElementById('state').value;
+    if (!firstName || !lastName) { alert('Enter first and last name'); return; }
+
+    const fd = new FormData();
+    fd.append('first_name', firstName);
+    fd.append('last_name', lastName);
+    fd.append('filing_status', filingStatus);
+    fd.append('state', state);
+
+    const res = await fetch('/api/taxpayer', { method: 'POST', body: fd });
+    const data = await res.json();
+    currentTaxpayerId = data.id;
+    document.getElementById('taxpayer-result').innerHTML = `<div class="status success">Created: ${data.name} (ID: ${data.id})</div>`;
+    document.getElementById('taxpayer-id').value = data.id;
+  }
+
+  async function createReturn() {
+    const taxpayerId = document.getElementById('taxpayer-id').value;
+    const year = document.getElementById('tax-year').value;
+    if (!taxpayerId) { alert('Enter taxpayer ID'); return; }
+
+    const fd = new FormData();
+    fd.append('taxpayer_id', taxpayerId);
+    fd.append('year', year);
+    fd.append('filing_status', document.getElementById('filing-status').value);
+
+    const res = await fetch('/api/return', { method: 'POST', body: fd });
+    if (!res.ok) {
+      const err = await res.json();
+      document.getElementById('return-result').innerHTML = `<div class="status error">Error: ${err.detail}</div>`;
+      return;
+    }
+    const data = await res.json();
+    currentReturnId = data.id;
+    document.getElementById('return-result').innerHTML = `<div class="status success">Return created: ${data.id}</div>`;
+    document.getElementById('calc-return-id').value = data.id;
+    document.getElementById('export-return-id').value = data.id;
+  }
+
+  async function uploadDoc() {
+    const file = document.getElementById('doc-file').files[0];
+    if (!file) return;
+    const taxpayerId = document.getElementById('taxpayer-id').value;
+    const year = document.getElementById('tax-year').value;
+    if (!taxpayerId) { alert('Create taxpayer first'); return; }
+
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('taxpayer_id', taxpayerId);
+    fd.append('year', year);
+
+    document.getElementById('loading').style.display = 'block';
+    try {
+      const res = await fetch('/api/ingest', { method: 'POST', body: fd });
+      const data = await res.json();
+      document.getElementById('doc-result').innerHTML = `<div class="status success">Ingested: ${data.type} (ID: ${data.doc_id})</div>`;
+      const list = document.getElementById('doc-list');
+      list.innerHTML += `<div class="doc-item"><span>${file.name}</span><span>${data.type}</span></div>`;
+    } catch (e) {
+      document.getElementById('doc-result').innerHTML = `<div class="status error">Error: ${e.message}</div>`;
+    } finally {
+      document.getElementById('loading').style.display = 'none';
+    }
+  }
+
+  async function calculate() {
+    const returnId = document.getElementById('calc-return-id').value;
+    const state = document.getElementById('calc-state').value;
+    if (!returnId) { alert('Enter return ID'); return; }
+
+    document.getElementById('loading').style.display = 'block';
+    const fd = new FormData();
+    fd.append('return_id', returnId);
+    fd.append('state', state);
+
+    try {
+      const res = await fetch('/api/calculate', { method: 'POST', body: fd });
+      if (!res.ok) throw new Error((await res.json()).detail);
+      const data = await res.json();
+      let html = '<div class="result"><h4>Tax Calculation Results</h4>';
+      html += `<div class="result-line"><span>Filing Status</span><span>${data.filing_status}</span></div>`;
+      html += `<div class="result-line"><span>Total Income</span><span>$${data.total_income.toLocaleString()}</span></div>`;
+      html += `<div class="result-line"><span>AGI</span><span>$${data.agi.toLocaleString()}</span></div>`;
+      html += `<div class="result-line"><span>Taxable Income</span><span>$${data.taxable_income.toLocaleString()}</span></div>`;
+      html += `<div class="result-line"><span>Federal Tax</span><span>$${data.federal_tax.toLocaleString()}</span></div>`;
+      if (data.self_employment_tax > 0) html += `<div class="result-line"><span>SE Tax</span><span>$${data.self_employment_tax.toLocaleString()}</span></div>`;
+      if (data.state_tax > 0) html += `<div class="result-line"><span>State Tax</span><span>$${data.state_tax.toLocaleString()}</span></div>`;
+      html += `<div class="result-line"><span>Total Tax</span><span>$${data.total_tax.toLocaleString()}</span></div>`;
+      html += `<div class="result-line"><span>Total Credits</span><span>$${data.total_credits.toLocaleString()}</span></div>`;
+      html += `<div class="result-line"><span>Total Payments</span><span>$${data.total_payments.toLocaleString()}</span></div>`;
+      const refundOrOwed = data.refund_or_owed >= 0 ? 'Refund' : 'Amount Owed';
+      html += `<div class="result-line"><span>${refundOrOwed}</span><span>$${Math.abs(data.refund_or_owed).toLocaleString()}</span></div>`;
+      html += `<div class="result-line"><span>Effective Rate</span><span>${data.effective_rate}%</span></div>`;
+      html += `<div class="result-line"><span>Marginal Rate</span><span>${(data.marginal_rate * 100).toFixed(0)}%</span></div>`;
+      html += '</div>';
+      document.getElementById('calc-result').innerHTML = html;
+    } catch (e) {
+      document.getElementById('calc-result').innerHTML = `<div class="status error">Error: ${e.message}</div>`;
+    } finally {
+      document.getElementById('loading').style.display = 'none';
+    }
+  }
+
+  async function suggestDeductions() {
+    const returnId = document.getElementById('calc-return-id').value;
+    if (!returnId) { alert('Enter return ID'); return; }
+    const fd = new FormData();
+    fd.append('return_id', returnId);
+    const res = await fetch('/api/suggest-deductions', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (data.suggestions && data.suggestions.length > 0) {
+      let html = '<div class="status info">AI Suggestions:</div>';
+      data.suggestions.forEach(s => { html += `<div class="doc-item"><span>${s.description || s.type}</span><span>$${s.estimated_amount || 0}</span></div>`; });
+      document.getElementById('calc-result').innerHTML += html;
+    } else {
+      document.getElementById('calc-result').innerHTML += '<div class="status info">No AI suggestions available (configure YORAITO_AI_* env vars)</div>';
+    }
+  }
+
+  async function checkCompliance() {
+    const returnId = document.getElementById('calc-return-id').value;
+    if (!returnId) { alert('Enter return ID'); return; }
+    const fd = new FormData();
+    fd.append('return_id', returnId);
+    const res = await fetch('/api/check-compliance', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (data.issues && data.issues.length > 0) {
+      let html = '<div class="status error">Compliance Issues:</div>';
+      data.issues.forEach(i => { html += `<div class="doc-item"><span>${i}</span></div>`; });
+      document.getElementById('calc-result').innerHTML += html;
+    } else {
+      document.getElementById('calc-result').innerHTML += '<div class="status success">No compliance issues found</div>';
+    }
+  }
+
+  async function exportPDF() {
+    const returnId = document.getElementById('export-return-id').value;
+    if (!returnId) { alert('Enter return ID'); return; }
+    const fd = new FormData();
+    fd.append('return_id', returnId);
+    const res = await fetch('/api/export-pdf', { method: 'POST', body: fd });
+    if (res.ok) {
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'tax_return.pdf'; a.click();
+      URL.revokeObjectURL(url);
+      document.getElementById('export-result').innerHTML = '<div class="status success">PDF downloaded</div>';
+    } else {
+      document.getElementById('export-result').innerHTML = '<div class="status error">Export failed</div>';
+    }
+  }
+
+  async function exportEvidence() {
+    const returnId = document.getElementById('export-return-id').value;
+    if (!returnId) { alert('Enter return ID'); return; }
+    const fd = new FormData();
+    fd.append('return_id', returnId);
+    const res = await fetch('/api/export-evidence', { method: 'POST', body: fd });
+    if (res.ok) {
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'evidence.zip'; a.click();
+      URL.revokeObjectURL(url);
+      document.getElementById('export-result').innerHTML = '<div class="status success">Evidence pack downloaded</div>';
+    } else {
+      document.getElementById('export-result').innerHTML = '<div class="status error">Export failed</div>';
+    }
+  }
+
+  async function generateReport() {
+    const returnId = document.getElementById('export-return-id').value;
+    if (!returnId) { alert('Enter return ID'); return; }
+    const fd = new FormData();
+    fd.append('return_id', returnId);
+    const res = await fetch('/api/report', { method: 'POST', body: fd });
+    const data = await res.json();
+    document.getElementById('export-result').innerHTML = `<div class="status info"><pre>${data.report}</pre></div>`;
+  }
+</script>
+</body>
+</html>
