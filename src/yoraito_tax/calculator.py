@@ -188,18 +188,77 @@ def calculate_effective_rate(total_tax: float, total_income: float) -> float:
 
 def calculate_ctc(num_qualifying_children: int, agi: float, filing_status: str, tax_year: int = DEFAULT_TAX_YEAR) -> float:
     """Calculate Child Tax Credit: the tax year's amount per qualifying child under 17 ($2,200 for 2025 and 2026)."""
-    base_credit = num_qualifying_children * year_data(tax_year)["child_tax_credit"]["per_child"]
-    # Phase-out starts at $200K (single) / $400K (MFJ)
-    phase_out_threshold = 400000 if filing_status == "married_filing_jointly" else 200000
-    if agi > phase_out_threshold:
-        excess = agi - phase_out_threshold
-        reduction = int(excess / 1000) * 50
-        base_credit = max(0, base_credit - reduction)
-    return float(base_credit)
+    return child_credits(num_qualifying_children, 0, agi, filing_status, tax_year)["child_tax_credit"]
 
 
-def calculate_eitc(agi: float, filing_status: str, num_children: int) -> float:
-    """Calculate Earned Income Tax Credit (2025). Simplified."""
+def child_credits(num_children: int, num_other_dependents: int, magi: float, filing_status: str,
+                  tax_year: int = DEFAULT_TAX_YEAR) -> dict:
+    """Schedule 8812 lines 4-12: the child tax credit and the credit for other dependents after the phase-out.
+
+    The phase-out takes $50 for each $1,000, or fraction of $1,000, of modified AGI over $400,000 (joint) or $200,000
+    (§ 24(b)); it reduces the child credit first, then the other-dependent credit.
+    """
+    import math
+    ctc = year_data(tax_year)["child_tax_credit"]
+    child = num_children * ctc["per_child"]
+    other = num_other_dependents * ctc["other_dependent"]
+    start = by_status(ctc["phaseout_start"], filing_status)
+    reduction = math.ceil(max(0.0, magi - start) / 1000) * ctc["reduce_per_1000"] if magi > start else 0
+    child_after = max(0, child - reduction)
+    other_after = max(0, other - max(0, reduction - child))
+    return {"child_tax_credit": float(child_after), "other_dependent_credit": float(other_after), "phaseout": float(reduction)}
+
+
+def additional_child_tax_credit(num_children: int, unused_child_credit: float, earned_income: float,
+                                tax_year: int = DEFAULT_TAX_YEAR) -> float:
+    """Schedule 8812 Part II-A: the refundable part of the child credit that the tax did not use, up to $1,700 per child
+    and 15% of earned income over $2,500. (The Part II-B alternative for three or more children, based on Social
+    Security and Medicare taxes paid, is not computed.)"""
+    ctc = year_data(tax_year)["child_tax_credit"]
+    cap = num_children * ctc["refundable_max"]
+    by_earnings = max(0.0, earned_income - ctc["earned_income_floor"]) * float(ctc["refundable_rate"])
+    return float(round(max(0.0, min(unused_child_credit, cap, by_earnings)), 2))
+
+
+EITC_RATES = {0: ("0.0765", "0.0765"), 1: ("0.34", "0.1598"), 2: ("0.40", "0.2106"), 3: ("0.45", "0.2106")}   # § 32(b)(1)
+
+
+def earned_income_credit(earned_income: float, agi: float, filing_status: str, num_children: int,
+                         tax_year: int = DEFAULT_TAX_YEAR, investment_income: float = 0.0) -> float:
+    """The earned income credit from the year's table (§ 32): the phase-in rate on earned income up to the maximum,
+    reduced by the phase-out rate on earned income or AGI, whichever is larger, over the threshold. No credit when
+    investment income is over the year's limit or the return is married filing separately. (The IRS EIC Table rounds
+    income to $50 bands, so it can differ by a few dollars; the qualifying-child and age tests are the preparer's.)"""
+    if filing_status == "married_filing_separately":
+        return 0.0
+    data = year_data(tax_year)["eitc"]
+    if investment_income > data["investment_income_limit"]:
+        return 0.0
+    kids = min(max(int(num_children), 0), 3)
+    rate_in, rate_out = (Decimal(r) for r in EITC_RATES[kids])
+    group = "joint" if filing_status == "married_filing_jointly" else "other"
+    maximum = Decimal(data["max_credit"][kids])
+    start = Decimal(data["phaseout_start"][group][kids])
+
+    def credit(amount):
+        amount = Decimal(str(max(amount, 0)))
+        return max(Decimal("0"), min(rate_in * amount, maximum) - rate_out * max(Decimal("0"), amount - start))
+
+    result = credit(earned_income)
+    if Decimal(str(agi)) > start:
+        result = min(result, credit(agi))
+    return float(round(result, 2))
+
+
+def calculate_eitc(agi: float, filing_status: str, num_children: int, tax_year: int = DEFAULT_TAX_YEAR,
+                   earned_income: float | None = None, investment_income: float = 0.0) -> float:
+    """Earned Income Tax Credit for the tax year. Earned income defaults to AGI when not given."""
+    return earned_income_credit(agi if earned_income is None else earned_income, agi, filing_status, num_children,
+                                tax_year, investment_income)
+
+
+def _old_simplified_eitc(agi: float, filing_status: str, num_children: int) -> float:
+    """The earlier simplified estimate (2024 maximums, invented phase-outs). Not used; kept only for reference."""
     # Simplified EITC calculation
     # Max credits: no children $632, 1 child $4,213, 2 children $6,960, 3+ $7,830
     max_credits = {0: 632, 1: 4213, 2: 6960, 3: 7830}
@@ -386,28 +445,42 @@ def calculate_full_return(
     total_tax_before_credits = federal_tax + se_tax + additional_medicare + niit
     calculations.append({"line": "24", "description": "Total tax", "amount": total_tax_before_credits})
 
-    # Credits
-    total_credits = 0
-    for credit in credits_list:
-        total_credits += credit.get("amount", 0)
-
-    # CTC (if not already in credits_list)
-    ctc = calculate_ctc(num_qualifying_children, agi, filing_status, tax_year)
-    if ctc > 0 and not any(c.get("type") == "ctc" for c in credits_list):
-        total_credits += ctc
-        calculations.append({"line": "19", "description": "Child Tax Credit", "amount": ctc})
-
-    # EITC
-    eitc = calculate_eitc(agi, filing_status, num_qualifying_children)
-    if eitc > 0 and not any(c.get("type") == "eitc" for c in credits_list):
-        total_credits += eitc
-        calculations.append({"line": "27", "description": "Earned Income Credit", "amount": eitc})
-
-    total_tax = max(0, total_tax_before_credits - total_credits)
+    # Credits in the order of the form. Nonrefundable credits (line 19 CTC and ODC, Schedule 3 line 8) reduce only the
+    # income tax (line 18) and never below zero; the other taxes (line 23: SE tax, Additional Medicare Tax, NIIT) are
+    # added after. Refundable credits (EITC line 27, ACTC line 28) are payments on line 33, so they can be refunded.
+    # A credit given in credits_list with type "ctc" or "eitc" replaces the computed one; other given credits are
+    # nonrefundable.
+    earned_income = sum(item.get("amount", 0) for item in income_items if item.get("type") == "wages") \
+        + max(0.0, se_income - se_deduction)
+    investment_income = sum(item.get("amount", 0) for item in income_items if item.get("type") in ("interest", "dividends")) \
+        + max(0.0, cap_gains["schedule_d_line"])
+    given = {c.get("type"): c.get("amount", 0) for c in credits_list if c.get("type") in ("ctc", "eitc")}
+    other_nonrefundable = sum(c.get("amount", 0) for c in credits_list if c.get("type") not in ("ctc", "eitc"))
+    kids = child_credits(num_qualifying_children, num_dependents, agi, filing_status, tax_year)
+    child_credit = given.get("ctc", kids["child_tax_credit"])
+    line18 = federal_tax
+    nonrefundable_child = min(line18, child_credit + kids["other_dependent_credit"])
+    if nonrefundable_child > 0:
+        calculations.append({"line": "19", "description": "Child tax credit and credit for other dependents", "amount": nonrefundable_child})
+    nonrefundable_other = min(line18 - nonrefundable_child, other_nonrefundable)
+    line22 = max(0.0, line18 - nonrefundable_child - nonrefundable_other)
+    other_taxes = se_tax + additional_medicare + niit
+    total_tax = line22 + other_taxes
     calculations.append({"line": "24", "description": "Tax after credits", "amount": total_tax})
 
-    # Payments: federal tax withheld and estimated tax payments
-    total_payments = sum(item.get("amount", 0) for item in income_items if is_payment(item))
+    unused_child = max(0.0, child_credit - max(0.0, nonrefundable_child - kids["other_dependent_credit"]))
+    actc = additional_child_tax_credit(num_qualifying_children, unused_child, earned_income, tax_year)
+    eitc = given.get("eitc", earned_income_credit(earned_income, agi, filing_status, num_qualifying_children, tax_year,
+                                                  investment_income))
+    if eitc > 0:
+        calculations.append({"line": "27", "description": "Earned Income Credit", "amount": eitc})
+    if actc > 0:
+        calculations.append({"line": "28", "description": "Additional child tax credit", "amount": actc})
+    total_credits = nonrefundable_child + nonrefundable_other + eitc + actc
+
+    # Payments: federal tax withheld and estimated tax payments (line 25, 26) and refundable credits (27, 28)
+    withheld = sum(item.get("amount", 0) for item in income_items if is_payment(item))
+    total_payments = withheld + eitc + actc
     calculations.append({"line": "33", "description": "Total payments", "amount": total_payments})
 
     # Refund or owed
@@ -437,6 +510,10 @@ def calculate_full_return(
         "niit": niit,
         "total_tax_before_credits": total_tax_before_credits,
         "total_credits": total_credits,
+        "credits": {"child_tax_credit": child_credit, "other_dependent_credit": kids["other_dependent_credit"],
+                    "nonrefundable_child_credits": nonrefundable_child, "other_nonrefundable": nonrefundable_other,
+                    "additional_child_tax_credit": actc, "earned_income_credit": eitc,
+                    "earned_income": earned_income, "investment_income": investment_income},
         "total_tax": total_tax,
         "total_payments": total_payments,
         "refund_or_owed": refund_or_owed,

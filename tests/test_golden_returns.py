@@ -94,7 +94,7 @@ CASES = [
         # 500 withheld + EITC 7,152 (two children, earned income over 17,880, under the 23,350 phase-out)
         # + ACTC 2,625 (15% of 20,000 - 2,500; under the 2 x 1,700 cap)
         "33 payments": 10277, "34 refund": 10277},
-        wrong={"33 payments": "A4 refundable credits lost", "34 refund": "A4"}),
+        wrong={}),
     Case("qualified dividends at 0%", 2025, "single", wages=30000, dividends=5000, qualified_dividends=5000, expected={
         "9 total income": 35000, "11 AGI": 35000, "15 taxable income": 19250,
         # worksheet: ordinary 14,250 -> Tax Table 1,475 (on 14,275); the 5,000 of dividends fits under 48,350 at 0%
@@ -133,7 +133,7 @@ CASES = [
         "9 total income": 15000, "11 AGI": 15000, "15 taxable income": 0, "16 tax": 0, "24 total tax": 0,
         # 664 - 7.65% x (15,000 - 10,860) = 347.29; the EIC table gives about the same
         "33 payments": 347, "34 refund": 347},
-        wrong={"33 payments": "A4, A5 EITC", "34 refund": "A4, A5"}),
+        wrong={}),
 ]
 
 
