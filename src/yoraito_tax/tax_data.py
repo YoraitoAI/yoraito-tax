@@ -112,6 +112,8 @@ TAX_YEAR_DATA: dict[int, dict[str, Any]] = {
                  "reduction_rate": "0.30", "floor": {MFS: 5000, "other": 10000}},
         "student_loan_interest": {"max": 2500, "phaseout": {"joint": [170000, 200000], "other": [85000, 100000]}},  # § 2.30
         "educator_expenses": 300,            # Rev. Proc. 2024-40 § 2.13
+        "hsa": {"self": 4300, "family": 8550, "catch_up_55": 1000},          # Rev. Proc. 2024-25
+        "ira": {"limit": 7000, "catch_up_50": 1000},                         # Notice 2024-80
         "kiddie_tax_unearned": 1350,         # § 2.02
         "schedule_1a": _SCHEDULE_1A,
         **_NOT_INDEXED,
@@ -164,6 +166,8 @@ TAX_YEAR_DATA: dict[int, dict[str, Any]] = {
                  "reduction_rate": "0.30", "floor": {MFS: 5000, "other": 10000}},
         "student_loan_interest": {"max": 2500, "phaseout": {"joint": [175000, 205000], "other": [85000, 100000]}},  # § 4.29
         "educator_expenses": 350,            # § 4.12
+        "hsa": {"self": 4400, "family": 8750, "catch_up_55": 1000},          # Rev. Proc. 2025-19
+        "ira": {"limit": 7500, "catch_up_50": 1100},                         # Notice 2025-67
         "kiddie_tax_unearned": 1350,         # § 4.02
         "schedule_1a": _SCHEDULE_1A,
         **_NOT_INDEXED,

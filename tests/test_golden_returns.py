@@ -114,7 +114,7 @@ CASES = [
         "16 tax": 2711,                       # Tax Table on 24,575: 1,192.50 + 12% x 12,650
         "24 total tax": 9776,                 # 2,711 + SE tax 7,065
         "37 owed": 9776},
-        wrong={"15 taxable income": "A8 QBI", "16 tax": "A8", "24 total tax": "A8", "37 owed": "A8"}),
+        wrong={}),
     Case("high income: Additional Medicare Tax and NIIT", 2025, "single", wages=260000, interest=20000, expected={
         "9 total income": 280000, "11 AGI": 280000, "15 taxable income": 264250,
         "16 tax": 62035,                      # worksheet: 57,231 + 35% x 13,725

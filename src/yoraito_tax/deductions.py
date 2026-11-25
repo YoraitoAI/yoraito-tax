@@ -67,25 +67,39 @@ def calculate_above_the_line(
     alimony_paid: float = 0.0,
     moving_expenses: float = 0.0,
     agi: float = 0.0,
+    filing_status: str = "",
+    tax_year: int = 2025,
+    hsa_family_coverage: bool = False,
+    age_55_plus: bool = False,
+    age_50_plus: bool = False,
+    educators: int = 1,
 ) -> dict:
-    """Calculate above-the-line deductions (Schedule 1, Part II).
+    """Calculate above-the-line deductions (Schedule 1, Part II), with the tax year's limits from tax_data.
 
+    agi is the modified AGI for the student loan phase-out: income before the student loan interest deduction.
     Returns dict with individual amounts and total.
     """
-    # Student loan interest: max $2,500, phased out above $85K/$175K
-    student_loan = min(student_loan_interest, 2500.0)
-    if agi > 85000:
-        phase_out = (agi - 85000) / 15000
-        student_loan = max(0, student_loan * (1 - phase_out))
+    from .tax_data import year_data
+    data = year_data(tax_year)
+    # Student loan interest: up to $2,500, phased out over the year's MAGI range (joint or other); none for MFS.
+    loan = data["student_loan_interest"]
+    student_loan = min(student_loan_interest, float(loan["max"]))
+    low, high = loan["phaseout"]["joint" if filing_status == "married_filing_jointly" else "other"]
+    if filing_status == "married_filing_separately":
+        student_loan = 0.0
+    elif agi > low:
+        student_loan = max(0.0, student_loan * (1 - min(1.0, (agi - low) / (high - low))))
 
-    # Educator expenses: max $300 ($600 MFJ)
-    educator = min(educator_expenses, 300.0)
+    # Educator expenses: the year's amount per eligible educator, two on a joint return
+    educator = min(educator_expenses, float(data["educator_expenses"]) * max(1, min(educators, 2 if filing_status == "married_filing_jointly" else 1)))
 
-    # HSA: max $4,150 (self) / $8,300 (family) for 2025
-    hsa = min(hsa_contributions, 4150.0)
+    # HSA: the year's self-only or family limit, plus the catch-up from age 55
+    hsa_limit = data["hsa"]["family" if hsa_family_coverage else "self"] + (data["hsa"]["catch_up_55"] if age_55_plus else 0)
+    hsa = min(hsa_contributions, float(hsa_limit))
 
-    # IRA: max $7,000 ($8,000 if 50+)
-    ira = min(ira_contributions, 7000.0)
+    # IRA: the year's limit plus the catch-up from age 50. The deductible amount also phases out for someone covered
+    # by a workplace plan; that is not computed here (see ira_phaseout_not_applied).
+    ira = min(ira_contributions, float(data["ira"]["limit"] + (data["ira"]["catch_up_50"] if age_50_plus else 0)))
 
     total = (student_loan + educator + hsa + ira + se_tax_deduction +
              se_health_insurance + alimony_paid + moving_expenses)
@@ -100,6 +114,7 @@ def calculate_above_the_line(
         "alimony_paid": round(alimony_paid, 2),
         "moving_expenses": round(moving_expenses, 2),
         "total_above_the_line": round(total, 2),
+        "ira_phaseout_not_applied": ira > 0,
     }
 
 

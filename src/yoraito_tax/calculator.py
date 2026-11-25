@@ -212,6 +212,31 @@ def qualified_dividends_capital_gain_tax(taxable_income: float, qualified_divide
             "taxed_at_20": float(line20), "tax_on_ordinary_income": float(line22), "tax_without_worksheet": float(line24)}
 
 
+def qualified_business_income_deduction(qbi: float, taxable_income_before_qbi: float, net_capital_gain: float,
+                                        filing_status: str, tax_year: int = DEFAULT_TAX_YEAR) -> dict:
+    """Form 8995 / 8995-A for a business with no W-2 wages or qualified property (a sole proprietor or 1099 worker).
+
+    Up to the year's threshold: 20% of QBI, limited to 20% of taxable income less net capital gain. Over it, the
+    deduction phases down across the phase-in range to the wage and property limit, which is zero for such a business
+    (Form 8995-A Part III). From 2026, at least $400 when QBI is $1,000 or more (P.L. 119-21). W-2 wages and property
+    of a business, and losses carried forward, are not entered here.
+    """
+    data = year_data(tax_year)["qbi"]
+    component = 0.20 * max(qbi, 0.0)
+    threshold = by_status(data["threshold"], filing_status)
+    end = by_status(data["phase_in_end"], filing_status)
+    if taxable_income_before_qbi > threshold:
+        share = min(1.0, (taxable_income_before_qbi - threshold) / (end - threshold))
+        component = component * (1 - share)
+    income_limit = 0.20 * max(0.0, taxable_income_before_qbi - net_capital_gain)
+    deduction = min(component, income_limit)
+    if data.get("minimum_qbi") and qbi >= data["minimum_qbi"]:
+        deduction = max(deduction, float(data["minimum_deduction"]))
+    deduction = min(deduction, max(0.0, taxable_income_before_qbi))
+    return {"qbi": round(qbi, 2), "component": round(component, 2), "income_limit": round(income_limit, 2),
+            "deduction": round(deduction, 2)}
+
+
 def calculate_effective_rate(total_tax: float, total_income: float) -> float:
     """Calculate effective tax rate."""
     if total_income == 0:
@@ -350,6 +375,11 @@ def calculate_full_return(
     rental_expenses: float = 0.0,
     # Itemized vs standard
     use_itemized: bool = False,
+    # Schedule 1 details
+    hsa_family_coverage: bool = False,
+    age_50_plus: bool = False,
+    age_55_plus: bool = False,
+    educators: int = 1,
     # The return's tax year: every figure comes from tax_data for this year
     tax_year: int = DEFAULT_TAX_YEAR,
 ) -> dict:
@@ -372,16 +402,7 @@ def calculate_full_return(
                                             if item.get("type") == "capital_gain_distributions")
     calculations.append({"line": "9", "description": "Total income", "amount": total_income})
 
-    # Above-the-line deductions (Schedule 1)
-    atl = calculate_above_the_line(
-        student_loan_interest=student_loan_interest,
-        educator_expenses=educator_expenses,
-        hsa_contributions=hsa_contributions,
-        ira_contributions=ira_contributions,
-        se_tax_deduction=0,  # calculated below
-        agi=total_income,
-    )
-    adjustments = atl["total_above_the_line"]
+    adjustments = 0.0                    # Schedule 1 adjustments: added up once all income is known (below)
 
     # Self-employment income: Schedule C plus 1099-NEC items (already in total income). One Schedule SE on all of it;
     # half the SE tax is an adjustment however the income came in.
@@ -413,6 +434,16 @@ def calculate_full_return(
         total_income += rental_result["net_income"]
         rental_net = rental_result["net_income"]
 
+    # Schedule 1 adjustments, now that all income is known. The student loan phase-out uses MAGI: income less the
+    # other adjustments, before the student loan interest deduction itself.
+    schedule_1 = dict(educator_expenses=educator_expenses, hsa_contributions=hsa_contributions, ira_contributions=ira_contributions,
+                      se_tax_deduction=se_deduction, filing_status=filing_status, tax_year=tax_year,
+                      hsa_family_coverage=hsa_family_coverage, age_55_plus=age_55_plus or age_65_plus,
+                      age_50_plus=age_50_plus or age_55_plus or age_65_plus, educators=educators)
+    before_loan = calculate_above_the_line(student_loan_interest=0, agi=0, **schedule_1)["total_above_the_line"]
+    atl = calculate_above_the_line(student_loan_interest=student_loan_interest, agi=total_income - before_loan, **schedule_1)
+    adjustments = atl["total_above_the_line"]
+
     # Recalculate AGI with all adjustments
     agi = total_income - adjustments
     calculations.append({"line": "11", "description": "Adjusted Gross Income (AGI)", "amount": agi})
@@ -435,11 +466,12 @@ def calculate_full_return(
 
     # Taxable income
     taxable_income = max(0, agi - deduction_amount)
-    # QBI deduction (simplified: 20% of qualified business income)
-    qbi = 0
-    for item in income_items:
-        if item.get("type") == "self_employment":
-            qbi = item.get("amount", 0) * 0.20
+    # QBI deduction (Form 8995): 20% of qualified business income (self-employment profit less the deductible half of
+    # SE tax), limited to 20% of taxable income before it less net capital gain and qualified dividends.
+    qbi_result = qualified_business_income_deduction(
+        max(0.0, se_income - se_deduction) if se_income > 0 else 0.0, taxable_income,
+        cap_gains["net_capital_gain"] + qualified_dividends, filing_status, tax_year)
+    qbi = qbi_result["deduction"]
     taxable_income = max(0, taxable_income - qbi)
     calculations.append({"line": "15", "description": "Taxable income", "amount": taxable_income})
 
@@ -551,6 +583,8 @@ def calculate_full_return(
         "standard_deduction": deduction_amount if use_standard else 0,
         "itemized_deduction": deduction_amount if use_itemized else 0,
         "above_the_line": adjustments,
+        "schedule_1": atl,
+        "qbi": qbi_result,
         "itemized_breakdown": calculate_itemized_deductions(medical_expenses=medical_expenses, agi=agi, salt=salt, mortgage_interest=mortgage_interest, charitable_cash=charitable_cash, charitable_noncash=charitable_noncash, casualty_loss=casualty_loss, other_deductions=other_itemized) if use_itemized else None,
         "capital_gains": cap_gains,
         "capital_gain_tax_worksheet": capital_gain_worksheet,
