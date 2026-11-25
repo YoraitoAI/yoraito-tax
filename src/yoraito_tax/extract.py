@@ -179,6 +179,11 @@ def _value_near(words: list[dict], label: dict, want_id: bool, others: list[dict
     right = [w for w in words if ok(w) and abs(w["top"] - label["top"]) <= 4 and label["x1"] < w["x0"] <= label["x1"] + 160]
     right = [w for w in right if not any(label["x1"] < o["x0"] < w["x0"] and abs(o["top"] - label["top"]) <= 4
                                          for o in others)]                # no other label in between
+    # Nor printed words in between: on "2a Total capital gain distr. 2b Unrecap. Sec. 1250 gain" (1099-DIV) the
+    # 1250 is part of box 2b's label, not box 2a's amount
+    right = [w for w in right if not any(label["x1"] < o["x0"] < w["x0"] and abs(o["top"] - label["top"]) <= 4
+                                         and not o.get("field") and re.search(r"[A-Za-z]", o["text"])
+                                         for o in words)]
     if right:
         return min(right, key=lambda w: w["x0"])
     below = [w for w in words if ok(w) and label["bottom"] - 1 <= w["top"] <= label["bottom"] + 30

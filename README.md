@@ -1,5 +1,7 @@
 # PRD: yoraito-tax
 
+> **Using yoraito-tax:** start with the [user guide](docs/USER_GUIDE.md). [`examples/`](examples/README.md) has sample IRS documents for two fictional clients and the returns they should produce.
+
 ## Overview
 
 **Product:** yoraito-tax
