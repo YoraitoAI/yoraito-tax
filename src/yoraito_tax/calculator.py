@@ -313,6 +313,79 @@ def savers_credit(contributions: float, spouse_contributions: float, agi: float,
     return round(eligible * rate, 2)
 
 
+def _poverty_line(tax_year: int, family_size: int, state: str = "") -> int:
+    """Form 8962 line 4: the poverty line for the family size (48 states and DC, Alaska or Hawaii)."""
+    table = year_data(tax_year)["ptc"]["poverty_line"]
+    region = (state or "").strip().upper()
+    region = {"ALASKA": "AK", "HAWAII": "HI"}.get(region, region)
+    first, each = table.get(region, table["contiguous"])
+    return first + each * (max(1, family_size) - 1)
+
+
+def applicable_figure(fpl_percent: int, tax_year: int = DEFAULT_TAX_YEAR):
+    """Form 8962 line 7 (Table 2): the share of household income the family pays, interpolated within the band and
+    rounded to four places; None when the household income is too high for any credit."""
+    data = year_data(tax_year)["ptc"]
+    for low, high, initial, final in data["applicable_percentage"]:
+        if fpl_percent < high:
+            start, end = Decimal(initial), Decimal(final)
+            share = start + (end - start) * Decimal(max(fpl_percent, low) - low) / Decimal(high - low)
+            return (share / 100).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    return None if data["above_400"] is None else (Decimal(data["above_400"]) / 100).quantize(Decimal("0.0001"))
+
+
+def premium_tax_credit(household_income: float, family_size: int, enrollment_premium, slcsp, advance_payments,
+                       filing_status: str, tax_year: int = DEFAULT_TAX_YEAR, state: str = "",
+                       mfs_relief: bool = False) -> dict:
+    """Form 8962. household_income is line 3 (the modified AGI of the tax family). The three Form 1095-A columns are
+    each a yearly total (line 11) or twelve monthly amounts (lines 12 to 23): A enrollment premiums, B the second
+    lowest cost silver plan, C advance payments. Married filing separately gets no credit unless the domestic abuse or
+    abandonment relief applies. Shared policies, the alternative calculation for the year of marriage and
+    self-employed health insurance are not handled.
+
+    Returns the net credit (Schedule 3 line 9, a payment) or the repayment (Schedule 2 line 1a, added to the tax)."""
+    data = year_data(tax_year)["ptc"]
+
+    def months(value):
+        if isinstance(value, (list, tuple)):
+            return [float(v or 0) for v in value] + [0.0] * (12 - len(value))
+        return None
+
+    monthly = any(isinstance(v, (list, tuple)) for v in (enrollment_premium, slcsp, advance_payments))
+    advance = sum(months(advance_payments)) if monthly and months(advance_payments) else float(advance_payments or 0)
+    line4 = _poverty_line(tax_year, family_size, state)
+    line5 = int(Decimal(str(household_income)) * 100 / Decimal(line4))          # drop the decimals
+    figure = applicable_figure(line5, tax_year)
+    eligible = figure is not None and not (filing_status == "married_filing_separately" and not mfs_relief)
+    # Under 100% of the poverty line there is a credit only if advance payments were made (instructions, line 5).
+    if line5 < 100 and advance <= 0:
+        eligible = False
+    contribution = int((Decimal(str(household_income)) * (figure or 0)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    if not eligible:
+        allowed = 0.0
+    elif monthly:
+        per_month = int((Decimal(contribution) / 12).quantize(Decimal("1"), rounding=ROUND_HALF_UP))   # line 8b
+        premiums = months(enrollment_premium) or [float(enrollment_premium or 0) / 12] * 12
+        benchmarks = months(slcsp) or [float(slcsp or 0) / 12] * 12
+        allowed = sum(min(p, max(0.0, b - per_month)) for p, b in zip(premiums, benchmarks) if p > 0)
+    else:
+        allowed = min(float(enrollment_premium or 0), max(0.0, float(slcsp or 0) - contribution))
+    net = max(0.0, allowed - advance)                                            # line 26
+    excess = max(0.0, advance - allowed)                                         # line 27
+    limit = None
+    if data["repayment_limit"] is not None:
+        for below, single, other in data["repayment_limit"]:
+            if line5 < below:
+                limit = single if filing_status == "single" else other
+                break
+    repayment = excess if limit is None else min(excess, limit)                  # line 29
+    return {"household_income": round(household_income, 2), "family_size": family_size, "poverty_line": line4,
+            "fpl_percent": line5, "applicable_figure": float(figure) if figure is not None else None,
+            "annual_contribution": contribution, "eligible": eligible, "premium_tax_credit": round(allowed, 2),
+            "advance_payments": round(advance, 2), "net_premium_tax_credit": round(net, 2),
+            "excess_advance_payments": round(excess, 2), "repayment_limit": limit, "repayment": round(repayment, 2)}
+
+
 def calculate_effective_rate(total_tax: float, total_income: float) -> float:
     """Calculate effective tax rate."""
     if total_income == 0:
@@ -458,6 +531,12 @@ def calculate_full_return(
     llc_expenses: float = 0.0,
     retirement_contributions: float = 0.0,
     spouse_retirement_contributions: float = 0.0,
+    # Form 8962: Form 1095-A columns (yearly totals or twelve monthly amounts) and the household income items
+    marketplace_coverage: dict | None = None,
+    ptc_family_size: int = 0,
+    household_income_additions: float = 0.0,
+    dependents_magi: float = 0.0,
+    mfs_ptc_relief: bool = False,
     # Schedule A details and Schedule 1-A (2025 to 2028)
     mortgage_debt: float = 0.0,
     mortgage_grandfathered: bool = False,
@@ -590,9 +669,26 @@ def calculate_full_return(
         federal_tax = capital_gain_worksheet["tax"]
     calculations.append({"line": "16", "description": "Federal income tax", "amount": federal_tax})
 
-    # Line 17: alternative minimum tax (Form 6251, Schedule 2 line 1)
+    # Form 8962: the net premium tax credit is a payment (Schedule 3 line 9); excess advance payments are repaid on
+    # Schedule 2 line 1a. Household income is AGI plus tax-exempt interest, untaxed social security and excluded
+    # foreign income (household_income_additions) and the modified AGI of dependents who must file.
+    ptc = None
+    if marketplace_coverage:
+        size = ptc_family_size or (1 + (filing_status == "married_filing_jointly") + num_qualifying_children + num_dependents)
+        ptc = premium_tax_credit(agi + household_income_additions + dependents_magi, size,
+                                 marketplace_coverage.get("enrollment_premium", 0), marketplace_coverage.get("slcsp", 0),
+                                 marketplace_coverage.get("advance_payments", 0), filing_status, tax_year, state,
+                                 mfs_ptc_relief)
+    aptc_repayment = ptc["repayment"] if ptc else 0.0
+    net_ptc = ptc["net_premium_tax_credit"] if ptc else 0.0
+    if aptc_repayment > 0:
+        calculations.append({"line": "17", "description": "Excess advance premium tax credit repayment (Form 8962)",
+                             "amount": aptc_repayment})
+
+    # Line 17: alternative minimum tax (Form 6251, Schedule 2 line 2). Form 6251 line 10 counts Schedule 2 line 1z
+    # (the APTC repayment) as regular tax.
     amt_result = alternative_minimum_tax(
-        taxable_income, federal_tax, filing_status, tax_year,
+        taxable_income, federal_tax + aptc_repayment, filing_status, tax_year,
         itemized_taxes=itemized["salt"] if use_itemized else 0.0,
         standard_deduction_taken=deduction_amount if not use_itemized and use_standard else 0.0,
         iso_spread=iso_exercise_spread, private_activity_bond_interest=private_activity_bond_interest,
@@ -615,7 +711,7 @@ def calculate_full_return(
         calculations.append({"line": "23", "description": "Net investment income tax (Form 8960)", "amount": niit})
 
     # Total tax before credits
-    total_tax_before_credits = federal_tax + amt + se_tax + additional_medicare + niit
+    total_tax_before_credits = federal_tax + aptc_repayment + amt + se_tax + additional_medicare + niit
     calculations.append({"line": "24", "description": "Total tax", "amount": total_tax_before_credits})
 
     # Credits in the order of the form. Nonrefundable credits (line 19 CTC and ODC, Schedule 3 line 8) reduce only the
@@ -633,7 +729,7 @@ def calculate_full_return(
     child_credit = given.get("ctc", kids["child_tax_credit"])
     education = education_credits(aotc_expenses, llc_expenses, agi, filing_status, tax_year)
     savers = savers_credit(retirement_contributions, spouse_retirement_contributions, agi, filing_status, tax_year)
-    line18 = federal_tax + amt
+    line18 = federal_tax + aptc_repayment + amt
     # Schedule 3 credits (education, Saver's, others given) come off line 18 first: the child tax credit is limited
     # to what they leave (Schedule 8812 Credit Limit Worksheet A), and the rest of it can be refunded as ACTC.
     nonrefundable_other = min(line18, other_nonrefundable + education["nonrefundable"] + savers)
@@ -659,11 +755,13 @@ def calculate_full_return(
     aotc_refundable = education["aotc_refundable"]
     if aotc_refundable > 0:
         calculations.append({"line": "29", "description": "American opportunity credit, refundable part", "amount": aotc_refundable})
-    total_credits = nonrefundable_child + nonrefundable_other + eitc + actc + aotc_refundable
+    if net_ptc > 0:
+        calculations.append({"line": "31", "description": "Net premium tax credit (Form 8962)", "amount": net_ptc})
+    total_credits = nonrefundable_child + nonrefundable_other + eitc + actc + aotc_refundable + net_ptc
 
     # Payments: federal tax withheld and estimated tax payments (line 25, 26) and refundable credits (27, 28)
     withheld = sum(item.get("amount", 0) for item in income_items if is_payment(item))
-    total_payments = withheld + eitc + actc + aotc_refundable
+    total_payments = withheld + eitc + actc + aotc_refundable + net_ptc
     calculations.append({"line": "33", "description": "Total payments", "amount": total_payments})
 
     # Refund or owed
@@ -713,6 +811,7 @@ def calculate_full_return(
         "schedule_1": atl,
         "qbi": qbi_result,
         "amt": amt_result,
+        "premium_tax_credit": ptc,
         "itemized_breakdown": itemized if use_itemized else None,
         "schedule_1a": schedule_1a_result,
         "capital_gains": cap_gains,

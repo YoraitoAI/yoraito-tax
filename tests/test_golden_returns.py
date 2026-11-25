@@ -37,6 +37,7 @@ class Case:
     mortgage_interest: float = 0.0
     iso_spread: float = 0.0         # Form 3921: fair market value less exercise price, shares held at year end
     aotc_students: list = field(default_factory=list)   # Form 1098-T qualified expenses per AOTC student
+    form_1095a: dict = field(default_factory=dict)      # yearly totals: enrollment_premium, slcsp, advance_payments
     expected: dict = field(default_factory=dict)   # 1040 line -> amount
     wrong: dict = field(default_factory=dict)      # 1040 line -> finding the calculator fails on
 
@@ -60,11 +61,11 @@ def run(case: Case) -> dict:
         short_term_gains=max(case.short_term, 0), short_term_losses=max(-case.short_term, 0),
         se_gross_receipts=case.schedule_c_profit, use_itemized=bool(case.salt or case.mortgage_interest),
         use_standard=not (case.salt or case.mortgage_interest), salt=case.salt, mortgage_interest=case.mortgage_interest,
-        iso_exercise_spread=case.iso_spread, aotc_expenses=case.aotc_students,
+        iso_exercise_spread=case.iso_spread, aotc_expenses=case.aotc_students, marketplace_coverage=case.form_1095a or None,
     )
     owed = -r["refund_or_owed"]
     return {"9 total income": r["total_income"], "11 AGI": r["agi"], "15 taxable income": r["taxable_income"],
-            "16 tax": r["federal_tax"], "17 AMT": r["amt"]["amt"], "24 total tax": r["total_tax"], "33 payments": r["total_payments"],
+            "16 tax": r["federal_tax"], "17 Schedule 2 part I": r["amt"]["amt"] + ((r["premium_tax_credit"] or {}).get("repayment") or 0), "24 total tax": r["total_tax"], "33 payments": r["total_payments"],
             "34 refund": max(-owed, 0), "37 owed": max(owed, 0)}
 
 
@@ -140,7 +141,7 @@ CASES = [
         "15 taxable income": 134250,
         "16 tax": 25067,                      # worksheet: 17,651 + 24% x 30,900
         # Form 6251: AMTI 134,250 + 15,750 + 200,000 = 350,000; exemption 88,100; 28% x 261,900 - 4,782 = 68,550
-        "17 AMT": 43483,
+        "17 Schedule 2 part I": 43483,        # AMT
         "24 total tax": 68550, "37 owed": 68550},
         wrong={}),
     Case("American opportunity credit before the child tax credit", 2025, "married_filing_jointly", wages=120000,
@@ -151,6 +152,15 @@ CASES = [
         "24 total tax": 6446,
         "33 payments": 10000,                 # withholding 9,000 + refundable AOTC 1,000 (line 29)
         "34 refund": 3554},
+        wrong={}),
+    Case("advance premium tax credit repaid up to the 2025 limit", 2025, "single", wages=45000, withheld=3000,
+         form_1095a={"enrollment_premium": 6000, "slcsp": 6500, "advance_payments": 5500}, expected={
+        "15 taxable income": 29250,
+        "16 tax": 3275,                       # Tax Table on 29,275: 1,192.50 + 12% x 17,350
+        # Form 8962: 45,000 / 15,060 = 298%; 0.0592 x 45,000 = 2,664; PTC min(6,000, 6,500 - 2,664) = 3,836;
+        # excess 1,664, limited to $975 (single, 200% to 300%) on Schedule 2 line 1a
+        "17 Schedule 2 part I": 975,
+        "24 total tax": 4250, "33 payments": 3000, "37 owed": 1250},
         wrong={}),
 ]
 

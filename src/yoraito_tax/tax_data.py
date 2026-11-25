@@ -52,6 +52,11 @@ _EDUCATION = {"aotc_first": 2000, "aotc_second": 2000, "aotc_second_rate": "0.25
               "llc_rate": "0.20", "llc_max_expenses": 10000,
               "phaseout": {MFJ: [160000, 180000], "other": [80000, 90000]}}
 
+# HHS poverty guidelines (Federal Register 2024-00796 and 2025-01377): the amount for one person and for each
+# additional person. Form 8962 uses the guidelines published in the year before the tax year.
+_FPL_2024 = {"contiguous": [15060, 5380], "AK": [18810, 6730], "HI": [17310, 6190]}
+_FPL_2025 = {"contiguous": [15650, 5500], "AK": [19550, 6880], "HI": [17990, 6330]}
+
 # P.L. 119-21: Schedule 1-A deductions for 2025 through 2028 (not indexed).
 _SCHEDULE_1A = {
     "qualified_tips": {"max": 25000, "phaseout_start": {MFJ: 300000, "other": 150000}, "reduce_per_1000": 100},
@@ -123,6 +128,14 @@ TAX_YEAR_DATA: dict[int, dict[str, Any]] = {
         "savers_credit": {"limits": {MFJ: [47500, 51000, 79000], HOH: [35625, 38250, 59250], "other": [23750, 25500, 39500]},
                           "rates": ["0.50", "0.20", "0.10"], "max_contribution": 2000},
         "education": _EDUCATION,
+        # Form 8962. Applicable Percentage Table, Rev. Proc. 2024-35 (§ 36B(b)(3)(A)(iii), ARPA/IRA): bands of household
+        # income as a percent of the poverty line [from, to, initial %, final %]; 8.5% at 400% and above. Repayment
+        # limits on excess advance payments, Rev. Proc. 2024-40 § 3.07 [below % of FPL, single, any other status].
+        "ptc": {"poverty_line": _FPL_2024,
+                "applicable_percentage": [[0, 150, "0", "0"], [150, 200, "0", "2.00"], [200, 250, "2.00", "4.00"],
+                                          [250, 300, "4.00", "6.00"], [300, 400, "6.00", "8.50"]],
+                "above_400": "8.50",
+                "repayment_limit": [[200, 375, 750], [300, 975, 1950], [400, 1625, 3250]]},
         "ira": {"limit": 7000, "catch_up_50": 1000},                         # Notice 2024-80
         "kiddie_tax_unearned": 1350,         # § 2.02
         "schedule_1a": _SCHEDULE_1A,
@@ -181,6 +194,14 @@ TAX_YEAR_DATA: dict[int, dict[str, Any]] = {
         "savers_credit": {"limits": {MFJ: [48500, 52500, 80500], HOH: [36375, 39375, 60375], "other": [24250, 26250, 40250]},
                           "rates": ["0.50", "0.20", "0.10"], "max_contribution": 2000},
         "education": _EDUCATION,
+        # Rev. Proc. 2025-25: the enhanced credit has ended, so the table is indexed again and there is no credit
+        # above 400% of the poverty line. P.L. 119-21 § 71305 removes the repayment limit from 2026 (Rev. Proc. 2025-32
+        # § 2.04): all excess advance payments are repaid.
+        "ptc": {"poverty_line": _FPL_2025,
+                "applicable_percentage": [[0, 133, "2.10", "2.10"], [133, 150, "3.14", "4.19"], [150, 200, "4.19", "6.60"],
+                                          [200, 250, "6.60", "8.44"], [250, 300, "8.44", "9.96"], [300, 401, "9.96", "9.96"]],
+                "above_400": None,
+                "repayment_limit": None},
         "ira": {"limit": 7500, "catch_up_50": 1100},                         # Notice 2025-67
         "kiddie_tax_unearned": 1350,         # § 4.02
         "schedule_1a": _SCHEDULE_1A,
