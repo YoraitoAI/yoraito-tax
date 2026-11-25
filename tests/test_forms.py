@@ -8,7 +8,7 @@ from pypdf import PdfReader
 
 from yoraito_tax.calculator import calculate_full_return
 from yoraito_tax.forms import (CHECKBOXES, DEPENDENT_FIELDS, FORM_FILES, HEADER_FIELDS, IRS_DIR, LINE_FIELDS,
-                               dollars, fill_1040, form_1040)
+                               SCHEDULE_FIELDS, SCHEDULE_FILES, SCHEDULE_ROOTS, dollars, fill_1040, form_1040)
 
 ITEMS = [
     {"type": "wages", "amount": 120000, "description": "Wages from Birchway Ltd", "source_doc_id": "d1"},
@@ -101,22 +101,30 @@ def test_every_mapped_field_is_in_the_irs_form():
     assert set(mapped) <= names
 
 
-def test_each_line_field_sits_beside_its_printed_line_number():
+FORM_MAPS = [("f1040", FORM_FILES[2025], "topmostSubform[0].", LINE_FIELDS[2025])] + [
+    (kind, SCHEDULE_FILES[kind][2025], SCHEDULE_ROOTS[kind], SCHEDULE_FIELDS[kind][2025]["lines"])
+    for kind in ("schedule_1", "schedule_2", "schedule_3")]
+
+
+@pytest.mark.parametrize("name,pdf_name,root,line_fields", FORM_MAPS, ids=[m[0] for m in FORM_MAPS])
+def test_each_line_field_sits_beside_its_printed_line_number(name, pdf_name, root, line_fields):
     # The IRS fields carry no labels, so check the map against the form: the last word printed to the left of each
     # field, on the same row, is its line number.
-    reader = PdfReader(IRS_DIR / FORM_FILES[2025])
     rects = {}
-    for pno, page in enumerate(reader.pages):
+    for pno, page in enumerate(PdfReader(IRS_DIR / pdf_name).pages):
         for annot in page.get("/Annots") or []:
-            a = annot.get_object()
-            if "/T" in a and "/Parent" in a:
-                parent = a["/Parent"].get_object()
-                rects[f"{parent['/T']}.{a['/T']}"] = (pno, [float(v) for v in a["/Rect"]])
-    with pdfplumber.open(IRS_DIR / FORM_FILES[2025]) as pdf:
+            node, parts = annot.get_object(), []
+            rect = [float(v) for v in node["/Rect"]]
+            while node is not None:
+                if "/T" in node:
+                    parts.append(str(node["/T"]))
+                node = node["/Parent"].get_object() if "/Parent" in node else None
+            rects[".".join(reversed(parts)).removeprefix(root)] = (pno, rect)
+    with pdfplumber.open(IRS_DIR / pdf_name) as pdf:
         words = [p.extract_words() for p in pdf.pages]
         heights = [float(p.height) for p in pdf.pages]
-    for line, field in LINE_FIELDS[2025].items():
-        pno, (x0, y0, x1, y1) = rects[field]          # every line field is "PageN[0].fN_xx[0]"
+    for line, field in line_fields.items():
+        pno, (x0, y0, x1, y1) = rects[field]
         cy = heights[pno] - (y0 + y1) / 2
         left = sorted((w for w in words[pno] if w["top"] - 2 <= cy <= w["bottom"] + 2 and w["x1"] <= x0 + 2),
                       key=lambda w: w["x0"])
@@ -148,3 +156,76 @@ def test_a_year_without_a_bundled_form_is_refused(tmp_path):
     result = calculate_full_return("single", [{"type": "wages", "amount": 50000}], [], [], tax_year=2026)
     with pytest.raises(ValueError, match="2026"):
         fill_1040(form_1040(result, []), {}, str(tmp_path / "x.pdf"))
+
+
+def _schedules_return():
+    items = [{"type": "wages", "amount": 150000, "description": "Wages from Birchway Ltd", "source_doc_id": "d1"},
+             {"type": "withholding", "amount": 30000, "source_doc_id": "d1"},
+             {"type": "self_employment", "amount": 12000, "description": "Nonemployee compensation from Larch Studio"},
+             {"type": "unemployment", "amount": 2500, "description": "Unemployment compensation"},
+             {"type": "jury_duty", "amount": 300, "description": "Jury duty pay"}]
+    result = calculate_full_return("single", items, [], [], tax_year=2025, iso_exercise_spread=150000,
+                                   hsa_contributions=3000, alimony_paid=6000,
+                                   marketplace_coverage={"enrollment_premium": 6000, "slcsp": 6500, "advance_payments": 2000})
+    return result, form_1040(result, items, {"d1": "w2"})
+
+
+def test_schedules_1_and_2_lines():
+    _, form = _schedules_return()
+    s1 = {l: e["amount"] for l, e in form["schedules"]["schedule_1"]["lines"].items()}
+    s2 = {l: e["amount"] for l, e in form["schedules"]["schedule_2"]["lines"].items()}
+    # 1099-NEC is business income (line 3); SE tax 12,000 x 92.35% x 15.3% = 1,695.55, half 847.78 on line 15
+    assert s1 == {"3": 12000, "7": 2500, "8z": 300, "9": 300, "10": 14800, "13": 3000, "15": 848, "19a": 6000, "26": 9848}
+    # 1,028% of the poverty line: the whole $2,000 of advance payments is repaid; AMT from Form 6251
+    assert (s2["1a"], s2["1z"], s2["3"] - s2["2"], s2["4"], s2["21"]) == (2000, 2000, 2000, 1696, 1696)
+    assert form["schedules"]["schedule_1"]["descriptions"] == {"8z": "Jury duty pay"}
+    assert "schedule_3" not in form["schedules"]
+
+
+def test_the_1040_takes_its_lines_from_the_schedules():
+    for _, form in (_schedules_return(), _joint_return()):
+        lines, sch = form["lines"], form["schedules"]
+        get = lambda kind, line: sch.get(kind, {"lines": {}})["lines"].get(line, {}).get("amount", 0)
+        for line, kind, total in (("8", "schedule_1", "10"), ("10", "schedule_1", "26"), ("17", "schedule_2", "3"),
+                                  ("23", "schedule_2", "21"), ("20", "schedule_3", "8"), ("31", "schedule_3", "15")):
+            assert lines.get(line, {}).get("amount", 0) == get(kind, total), (line, kind, total)
+
+
+def test_alimony_paid_is_an_adjustment():
+    # calculate_full_return took alimony_paid but never passed it to Schedule 1
+    plain = calculate_full_return("single", [{"type": "wages", "amount": 80000}], [], [], tax_year=2025)
+    paid = calculate_full_return("single", [{"type": "wages", "amount": 80000}], [], [], tax_year=2025, alimony_paid=6000)
+    assert plain["agi"] - paid["agi"] == 6000 and paid["schedule_1"]["alimony_paid"] == 6000
+
+
+def test_schedule_3_shows_the_credits_in_the_order_they_are_limited():
+    items = [{"type": "wages", "amount": 20000}]
+    result = calculate_full_return("single", items, [], [], tax_year=2025, aotc_expenses=[4000],
+                                   retirement_contributions=2000)
+    form = form_1040(result, items)
+    s3 = form["schedules"]["schedule_3"]["lines"]
+    # the tax (about $428) is smaller than the education credit's $1,500 nonrefundable part: Saver's gets nothing
+    assert s3["3"]["amount"] == form["lines"]["16"]["amount"] and "4" not in s3
+    assert s3["8"]["amount"] == form["lines"]["20"]["amount"]
+
+
+def test_the_return_file_has_the_schedules_behind_the_1040(tmp_path):
+    _, form = _schedules_return()
+    done = fill_1040(form, {"first_name": "Rowan", "last_name": "Example", "ssn": "400001111", "digital_assets": False},
+                     str(tmp_path / "return.pdf"))
+    assert done["forms"] == ["1040", "schedule_1", "schedule_2"]
+    reader = PdfReader(done["path"])
+    assert len(reader.pages) == 6
+    values = {k: v.get("/V") for k, v in reader.get_fields().items()}
+    assert values["Schedule1_topmostSubform[0].Page1[0].f1_07[0]"] == "12,000"        # Schedule 1 line 3
+    assert values["Schedule1_topmostSubform[0].Page1[0].f1_01[0]"] == "Rowan Example"
+    assert values["Schedule2_form1[0].Page1[0].f1_02[0]"] == "400-00-1111"
+    assert values["topmostSubform[0].Page1[0].f1_72[0]"] == "14,800"                    # 1040 line 8
+    assert values["topmostSubform[0].Page1[0].f1_16[0]"] == "400001111"                 # the 1040's own SSN box
+
+
+def test_a_return_without_schedules_is_the_1040_alone(tmp_path):
+    items = [{"type": "wages", "amount": 50000}]
+    form = form_1040(calculate_full_return("single", items, [], [], tax_year=2025), items)
+    assert form["schedules"] == {}
+    assert fill_1040(form, {"digital_assets": False}, str(tmp_path / "r.pdf"))["forms"] == ["1040"]

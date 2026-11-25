@@ -394,7 +394,9 @@ Build from scratch, but reuse shared Yoraito infrastructure for faster developme
 - Done: Form 1040 for 2025 on the IRS's own fillable PDF (`forms.py`). Every line is in whole dollars with the
   documents or form it came from; the form's own sums are worked from its rounded lines; and a list says what is
   left to complete by hand (digital assets answer, missing SSNs, signature). A year whose IRS form is not bundled
-  yet gets the summary layout (`report.generate_summary_pdf`). The schedules come next.
+  yet gets the summary layout (`report.generate_summary_pdf`). Schedules 1, 2 and 3 are filled on their IRS PDFs and
+  put behind the 1040 in one file; the 1040's lines 8, 10, 17, 20, 23 and 31 are their totals. The other schedules
+  and forms come next.
 
 ### 7. Bulk Submissions (For CPAs / Tax Preparers)
 - Prepare returns for multiple clients

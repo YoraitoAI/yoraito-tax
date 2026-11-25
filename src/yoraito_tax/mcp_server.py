@@ -175,7 +175,8 @@ def tax_generate_forms(return_id: str, output_path: str = "return.pdf") -> str:
             done = official_1040(store, return_id, output_path)
             store.close()
             return json.dumps({"status": "generated", "path": done["path"], "form": "IRS Form 1040",
-                               "lines": done["lines"], "to_complete": done["to_complete"]}, indent=2)
+                               "forms": done["forms"], "lines": done["lines"], "schedules": done["schedules"],
+                               "to_complete": done["to_complete"]}, indent=2)
         path = generate_1040_pdf(store, return_id, output_path)
         store.close()
         return json.dumps({"status": "generated", "path": path, "form": "summary"}, indent=2)

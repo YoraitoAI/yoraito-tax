@@ -70,7 +70,9 @@ def official_1040(store, return_id: str, output_path: str, header: dict | None =
                               for d in dependents]}
     details.update(header or {})
     filled = fill_1040(form, details, output_path)
-    return {"path": filled["path"], "tax_year": year, "lines": form["lines"], "to_complete": filled["to_complete"]}
+    return {"path": filled["path"], "tax_year": year, "forms": filled["forms"], "lines": form["lines"],
+            "schedules": {kind: s["lines"] for kind, s in form["schedules"].items()},
+            "to_complete": filled["to_complete"]}
 
 
 def generate_1040_pdf(store, return_id: str, output_path: str) -> str:

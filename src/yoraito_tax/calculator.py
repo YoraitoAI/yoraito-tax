@@ -608,7 +608,7 @@ def calculate_full_return(
     # Schedule 1 adjustments, now that all income is known. The student loan phase-out uses MAGI: income less the
     # other adjustments, before the student loan interest deduction itself.
     schedule_1 = dict(educator_expenses=educator_expenses, hsa_contributions=hsa_contributions, ira_contributions=ira_contributions,
-                      se_tax_deduction=se_deduction, filing_status=filing_status, tax_year=tax_year,
+                      se_tax_deduction=se_deduction, alimony_paid=alimony_paid, filing_status=filing_status, tax_year=tax_year,
                       hsa_family_coverage=hsa_family_coverage, age_55_plus=age_55_plus or age_65_plus,
                       age_50_plus=age_50_plus or age_55_plus or age_65_plus, educators=educators)
     before_loan = calculate_above_the_line(student_loan_interest=0, agi=0, **schedule_1)["total_above_the_line"]
