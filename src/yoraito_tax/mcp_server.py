@@ -140,6 +140,21 @@ def tax_check_compliance(return_id: str) -> str:
 
 
 @mcp.tool()
+def tax_ask(return_id: str, question: str) -> str:
+    """Ask Yoraito AI about a return. The answer is worded from the return's facts (1040 lines with their sources,
+    documents and review status, checks); numbers not found in those facts are listed under unchecked_numbers."""
+    store = TaxStore()
+    from yoraito_tax.assistant import ask
+    try:
+        done = ask(store, return_id, question)
+    except ValueError as error:
+        store.close()
+        return json.dumps({"error": str(error)})
+    store.close()
+    return json.dumps(done, indent=2, default=str)
+
+
+@mcp.tool()
 def tax_explain(concept: str) -> str:
     """AI explains a tax concept in plain English."""
     return json.dumps({"explanation": explain_concept(concept)}, indent=2)

@@ -60,6 +60,11 @@ def main(argv=None):
     rv.add_argument("--accept", nargs="*", default=None, help="Proposed fields to use (the flag alone: all of them)")
     rv.add_argument("--set", nargs="*", default=[], metavar="FIELD=VALUE", help="Corrected values")
 
+    # ask
+    ak = sub.add_parser("ask", help="Ask Yoraito AI about a return (answers worded from its facts, numbers checked)")
+    ak.add_argument("return_id")
+    ak.add_argument("question")
+
     # calculate
     calc = sub.add_parser("calculate", help="Calculate tax return")
     calc.add_argument("return_id")
@@ -202,6 +207,17 @@ def main(argv=None):
             print(f"  Proposed {field} = {p['value']} ({p['method']}: \"{p['quote']}\") - {state}")
         if not done["return_id"]:
             print("  No return for this taxpayer and year yet: create it, then ingest the document again.")
+
+    elif args.cmd == "ask":
+        store = TaxStore()
+        from .assistant import ask
+        done = ask(store, args.return_id, args.question)
+        store.close()
+        print(done["answer"] or done["error"])
+        if done["unchecked_numbers"]:
+            print("Not found in the return's figures, check: " + ", ".join(done["unchecked_numbers"]))
+        for note in done["facts"]["checks"]:
+            print(f"  Check: {note}")
 
     elif args.cmd == "review":
         store = TaxStore()

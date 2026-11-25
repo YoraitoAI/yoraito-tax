@@ -9,8 +9,10 @@ from yoraito_tax.ai import suggest_deductions, check_compliance, explain_concept
 
 
 def test_suggest_deductions_no_llm():
+    # Without a model the suggestions come from rules, and never with an amount
     result = suggest_deductions([{"type": "wages", "amount": 75000}], [])
-    assert result == []
+    assert {s["type"] for s in result} >= {"ira", "hsa"} and all(s["estimated_amount"] is None for s in result)
+    assert all(s["source"] == "rule" for s in result)
 
 
 def test_check_compliance_no_llm():

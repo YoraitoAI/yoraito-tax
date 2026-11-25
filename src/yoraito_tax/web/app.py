@@ -175,6 +175,19 @@ def api_check_compliance(return_id: str = Form(...)):
     return JSONResponse(content={"issues": issues})
 
 
+@app.post("/api/ask")
+def api_ask(return_id: str = Form(...), question: str = Form(...)):
+    from yoraito_tax.assistant import ask
+    store = TaxStore()
+    try:
+        done = ask(store, return_id, question)
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    finally:
+        store.close()
+    return JSONResponse(content=__import__("json").loads(__import__("json").dumps(done, default=str)))
+
+
 @app.post("/api/explain")
 def api_explain(concept: str = Form(...)):
     explanation = explain_concept(concept)

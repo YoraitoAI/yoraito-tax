@@ -26,7 +26,8 @@ def test_list_tools():
         assert "tax_export" in names
         assert "tax_lineage" in names
         assert "tax_review_document" in names                 # the review step (one ingest path)
-        assert len(names) == 23
+        assert "tax_ask" in names                               # Yoraito AI on a return
+        assert len(names) == 24
     asyncio.run(main())
 
 
