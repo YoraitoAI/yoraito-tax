@@ -79,8 +79,8 @@ DEPENDENT_FIELDS = {2025: [
 # Schedules 1, 2 and 3 (2025): the IRS file, the root of its field names, line -> field, and the header fields.
 # Attachment sequence: Schedules 1 (01), 1-A (1A), 2, 3 (02, 03), A (07), B (08), C (09), SE (17)
 SCHEDULE_ORDER = ["schedule_1", "schedule_1a", "schedule_2", "schedule_3", "schedule_a", "schedule_b", "schedule_c",
-                  "schedule_se", "form_6251", "schedule_8812", "form_8863", "form_8880", "form_8995", "form_8959",
-                  "form_8960", "form_8962"]
+                  "schedule_d", "form_8949", "schedule_e", "schedule_se", "form_6251", "schedule_8812", "form_8863",
+                  "form_8880", "form_8995", "form_8959", "form_8960", "form_8962"]       # D (12), 8949 (12A), E (13)
 # ... SE (17), 6251 (32), 8812 (47), 8863 (50), 8880 (54), 8995 (55), 8959 (71), 8960 (72), 8962 (73)
 SCHEDULE_FILES = {"schedule_1": {2025: "f1040s1_2025.pdf"}, "schedule_2": {2025: "f1040s2_2025.pdf"},
                   "schedule_3": {2025: "f1040s3_2025.pdf"}, "schedule_b": {2025: "f1040sb_2025.pdf"},
@@ -89,18 +89,22 @@ SCHEDULE_FILES = {"schedule_1": {2025: "f1040s1_2025.pdf"}, "schedule_2": {2025:
                   "schedule_8812": {2025: "f1040s8_2025.pdf"}, "form_8880": {2025: "f8880_2025.pdf"},
                   "form_8995": {2025: "f8995_2025.pdf"}, "form_8959": {2025: "f8959_2025.pdf"},
                   "form_8960": {2025: "f8960_2025.pdf"}, "form_6251": {2025: "f6251_2025.pdf"},
-                  "form_8962": {2025: "f8962_2025.pdf"}, "form_8863": {2025: "f8863_2025.pdf"}}
+                  "form_8962": {2025: "f8962_2025.pdf"}, "form_8863": {2025: "f8863_2025.pdf"},
+                  "schedule_d": {2025: "f1040sd_2025.pdf"}, "form_8949": {2025: "f8949_2025.pdf"},
+                  "schedule_e": {2025: "f1040se_2025.pdf"}}
 SCHEDULE_ROOTS = {"schedule_1": "topmostSubform[0].", "schedule_2": "form1[0].", "schedule_3": "topmostSubform[0].",
                   "schedule_b": "topmostSubform[0].", "schedule_c": "topmostSubform[0].", "schedule_se": "topmostSubform[0].",
                   "schedule_a": "form1[0].", "schedule_1a": "form1[0].", "schedule_8812": "topmostSubform[0].",
                   "form_8880": "topmostSubform[0].", "form_8995": "topmostSubform[0].", "form_8959": "topmostSubform[0].",
                   "form_8960": "topmostSubform[0].", "form_6251": "topmostSubform[0].", "form_8962": "topmostSubform[0].",
-                  "form_8863": "topmostSubform[0]."}
+                  "form_8863": "topmostSubform[0].", "schedule_d": "topmostSubform[0].", "form_8949": "topmostSubform[0].",
+                  "schedule_e": "topmostSubform[0]."}
 SCHEDULE_PREFIX = {"schedule_1": "Schedule1_", "schedule_2": "Schedule2_", "schedule_3": "Schedule3_",
                    "schedule_b": "ScheduleB_", "schedule_c": "ScheduleC_", "schedule_se": "ScheduleSE_",
                    "schedule_a": "ScheduleA_", "schedule_1a": "Schedule1A_", "schedule_8812": "Schedule8812_",
                    "form_8880": "Form8880_", "form_8995": "Form8995_", "form_8959": "Form8959_",
-                   "form_8960": "Form8960_", "form_6251": "Form6251_", "form_8962": "Form8962_", "form_8863": "Form8863_"}
+                   "form_8960": "Form8960_", "form_6251": "Form6251_", "form_8962": "Form8962_", "form_8863": "Form8863_",
+                   "schedule_d": "ScheduleD_", "form_8949": "Form8949_", "schedule_e": "ScheduleE_"}
 SCHEDULE_FIELDS = {
     "schedule_1": {2025: {
         "name": _P1 + "f1_01[0]", "ssn": _P1 + "f1_02[0]",
@@ -213,6 +217,38 @@ SCHEDULE_FIELDS = {
                   "student.ssn.3": _P2 + "StudentSSN[0].f2_8[0]"},
         "descriptions": {},
     }},
+    "schedule_d": {2025: {
+        "name": _P1 + "f1_1[0]", "ssn": _P1 + "f1_2[0]",
+        "lines": {"1b.d": _P1 + "Table_PartI[0].Row1b[0].f1_7[0]", "1b.e": _P1 + "Table_PartI[0].Row1b[0].f1_8[0]",
+                  "1b.h": _P1 + "Table_PartI[0].Row1b[0].f1_10[0]", "5": _P1 + "f1_20[0]", "7": _P1 + "f1_22[0]",
+                  "8b.d": _P1 + "Table_PartII[0].Row8b[0].f1_27[0]", "8b.e": _P1 + "Table_PartII[0].Row8b[0].f1_28[0]",
+                  "8b.h": _P1 + "Table_PartII[0].Row8b[0].f1_30[0]", "12": _P1 + "f1_40[0]", "13": _P1 + "f1_41[0]",
+                  "15": _P1 + "f1_43[0]", "16": _P2 + "f2_1[0]", "18": _P2 + "f2_2[0]", "19": _P2 + "f2_3[0]",
+                  "21": _P2 + "f2_4[0]"},
+        # /1 Yes, /2 No on each question
+        "boxes": {"qof": _P1 + "c1_1[0]", "17": _P2 + "c2_1[0]", "20": _P2 + "c2_2[0]", "22": _P2 + "c2_3[0]"},
+        "descriptions": {},
+    }},
+    "form_8949": {2025: {
+        "name": _P1 + "f1_01[0]", "ssn": _P1 + "f1_02[0]",
+        "lines": {"1.1.d": _P1 + "Table_Line1_Part1[0].Row1[0].f1_06[0]", "1.1.e": _P1 + "Table_Line1_Part1[0].Row1[0].f1_07[0]", "1.1.f": _P1 + "Table_Line1_Part1[0].Row1[0].f1_08[0]", "1.1.g": _P1 + "Table_Line1_Part1[0].Row1[0].f1_09[0]", "1.1.h": _P1 + "Table_Line1_Part1[0].Row1[0].f1_10[0]", "1.2.d": _P1 + "f1_91[0]", "1.2.e": _P1 + "f1_92[0]", "1.2.f": _P1 + "Table_Line1_Part1[0].Row2[0].f1_16[0]", "1.2.g": _P1 + "f1_94[0]", "1.2.h": _P1 + "f1_95[0]", "1.3.d": _P1 + "Table_Line1_Part1[0].Row3[0].f1_22[0]", "1.3.e": _P1 + "Table_Line1_Part1[0].Row3[0].f1_23[0]", "1.3.f": _P1 + "Table_Line1_Part1[0].Row3[0].f1_24[0]", "1.3.g": _P1 + "Table_Line1_Part1[0].Row3[0].f1_25[0]", "1.3.h": _P1 + "Table_Line1_Part1[0].Row3[0].f1_26[0]", "1.4.d": _P1 + "Table_Line1_Part1[0].Row4[0].f1_30[0]", "1.4.e": _P1 + "Table_Line1_Part1[0].Row4[0].f1_31[0]", "1.4.f": _P1 + "Table_Line1_Part1[0].Row4[0].f1_32[0]", "1.4.g": _P1 + "Table_Line1_Part1[0].Row4[0].f1_33[0]", "1.4.h": _P1 + "Table_Line1_Part1[0].Row4[0].f1_34[0]", "1.5.d": _P1 + "Table_Line1_Part1[0].Row5[0].f1_38[0]", "1.5.e": _P1 + "Table_Line1_Part1[0].Row5[0].f1_39[0]", "1.5.f": _P1 + "Table_Line1_Part1[0].Row5[0].f1_40[0]", "1.5.g": _P1 + "Table_Line1_Part1[0].Row5[0].f1_41[0]", "1.5.h": _P1 + "Table_Line1_Part1[0].Row5[0].f1_42[0]", "1.6.d": _P1 + "Table_Line1_Part1[0].Row6[0].f1_46[0]", "1.6.e": _P1 + "Table_Line1_Part1[0].Row6[0].f1_47[0]", "1.6.f": _P1 + "Table_Line1_Part1[0].Row6[0].f1_48[0]", "1.6.g": _P1 + "Table_Line1_Part1[0].Row6[0].f1_49[0]", "1.6.h": _P1 + "Table_Line1_Part1[0].Row6[0].f1_50[0]", "1.7.d": _P1 + "Table_Line1_Part1[0].Row7[0].f1_54[0]", "1.7.e": _P1 + "Table_Line1_Part1[0].Row7[0].f1_55[0]", "1.7.f": _P1 + "Table_Line1_Part1[0].Row7[0].f1_56[0]", "1.7.g": _P1 + "Table_Line1_Part1[0].Row7[0].f1_57[0]", "1.7.h": _P1 + "Table_Line1_Part1[0].Row7[0].f1_58[0]", "1.8.d": _P1 + "Table_Line1_Part1[0].Row8[0].f1_62[0]", "1.8.e": _P1 + "Table_Line1_Part1[0].Row8[0].f1_63[0]", "1.8.f": _P1 + "Table_Line1_Part1[0].Row8[0].f1_64[0]", "1.8.g": _P1 + "Table_Line1_Part1[0].Row8[0].f1_65[0]", "1.8.h": _P1 + "Table_Line1_Part1[0].Row8[0].f1_66[0]", "1.9.d": _P1 + "Table_Line1_Part1[0].Row9[0].f1_70[0]", "1.9.e": _P1 + "Table_Line1_Part1[0].Row9[0].f1_71[0]", "1.9.f": _P1 + "Table_Line1_Part1[0].Row9[0].f1_72[0]", "1.9.g": _P1 + "Table_Line1_Part1[0].Row9[0].f1_73[0]", "1.9.h": _P1 + "Table_Line1_Part1[0].Row9[0].f1_74[0]", "1.10.d": _P1 + "Table_Line1_Part1[0].Row10[0].f1_78[0]", "1.10.e": _P1 + "Table_Line1_Part1[0].Row10[0].f1_79[0]", "1.10.f": _P1 + "Table_Line1_Part1[0].Row10[0].f1_80[0]", "1.10.g": _P1 + "Table_Line1_Part1[0].Row10[0].f1_81[0]", "1.10.h": _P1 + "Table_Line1_Part1[0].Row10[0].f1_82[0]", "1.11.d": _P1 + "Table_Line1_Part1[0].Row11[0].f1_86[0]", "1.11.e": _P1 + "Table_Line1_Part1[0].Row11[0].f1_87[0]", "1.11.f": _P1 + "Table_Line1_Part1[0].Row11[0].f1_88[0]", "1.11.g": _P1 + "Table_Line1_Part1[0].Row11[0].f1_89[0]", "1.11.h": _P1 + "Table_Line1_Part1[0].Row11[0].f1_90[0]", "2.1.d": _P2 + "Table_Line1_Part2[0].Row1[0].f2_06[0]", "2.1.e": _P2 + "Table_Line1_Part2[0].Row1[0].f2_07[0]", "2.1.f": _P2 + "Table_Line1_Part2[0].Row1[0].f2_08[0]", "2.1.g": _P2 + "Table_Line1_Part2[0].Row1[0].f2_09[0]", "2.1.h": _P2 + "Table_Line1_Part2[0].Row1[0].f2_10[0]", "2.2.d": _P2 + "f2_91[0]", "2.2.e": _P2 + "f2_92[0]", "2.2.f": _P2 + "Table_Line1_Part2[0].Row2[0].f2_16[0]", "2.2.g": _P2 + "f2_94[0]", "2.2.h": _P2 + "f2_95[0]", "2.3.d": _P2 + "Table_Line1_Part2[0].Row3[0].f2_22[0]", "2.3.e": _P2 + "Table_Line1_Part2[0].Row3[0].f2_23[0]", "2.3.f": _P2 + "Table_Line1_Part2[0].Row3[0].f2_24[0]", "2.3.g": _P2 + "Table_Line1_Part2[0].Row3[0].f2_25[0]", "2.3.h": _P2 + "Table_Line1_Part2[0].Row3[0].f2_26[0]", "2.4.d": _P2 + "Table_Line1_Part2[0].Row4[0].f2_30[0]", "2.4.e": _P2 + "Table_Line1_Part2[0].Row4[0].f2_31[0]", "2.4.f": _P2 + "Table_Line1_Part2[0].Row4[0].f2_32[0]", "2.4.g": _P2 + "Table_Line1_Part2[0].Row4[0].f2_33[0]", "2.4.h": _P2 + "Table_Line1_Part2[0].Row4[0].f2_34[0]", "2.5.d": _P2 + "Table_Line1_Part2[0].Row5[0].f2_38[0]", "2.5.e": _P2 + "Table_Line1_Part2[0].Row5[0].f2_39[0]", "2.5.f": _P2 + "Table_Line1_Part2[0].Row5[0].f2_40[0]", "2.5.g": _P2 + "Table_Line1_Part2[0].Row5[0].f2_41[0]", "2.5.h": _P2 + "Table_Line1_Part2[0].Row5[0].f2_42[0]", "2.6.d": _P2 + "Table_Line1_Part2[0].Row6[0].f2_46[0]", "2.6.e": _P2 + "Table_Line1_Part2[0].Row6[0].f2_47[0]", "2.6.f": _P2 + "Table_Line1_Part2[0].Row6[0].f2_48[0]", "2.6.g": _P2 + "Table_Line1_Part2[0].Row6[0].f2_49[0]", "2.6.h": _P2 + "Table_Line1_Part2[0].Row6[0].f2_50[0]", "2.7.d": _P2 + "Table_Line1_Part2[0].Row7[0].f2_54[0]", "2.7.e": _P2 + "Table_Line1_Part2[0].Row7[0].f2_55[0]", "2.7.f": _P2 + "Table_Line1_Part2[0].Row7[0].f2_56[0]", "2.7.g": _P2 + "Table_Line1_Part2[0].Row7[0].f2_57[0]", "2.7.h": _P2 + "Table_Line1_Part2[0].Row7[0].f2_58[0]", "2.8.d": _P2 + "Table_Line1_Part2[0].Row8[0].f2_62[0]", "2.8.e": _P2 + "Table_Line1_Part2[0].Row8[0].f2_63[0]", "2.8.f": _P2 + "Table_Line1_Part2[0].Row8[0].f2_64[0]", "2.8.g": _P2 + "Table_Line1_Part2[0].Row8[0].f2_65[0]", "2.8.h": _P2 + "Table_Line1_Part2[0].Row8[0].f2_66[0]", "2.9.d": _P2 + "Table_Line1_Part2[0].Row9[0].f2_70[0]", "2.9.e": _P2 + "Table_Line1_Part2[0].Row9[0].f2_71[0]", "2.9.f": _P2 + "Table_Line1_Part2[0].Row9[0].f2_72[0]", "2.9.g": _P2 + "Table_Line1_Part2[0].Row9[0].f2_73[0]", "2.9.h": _P2 + "Table_Line1_Part2[0].Row9[0].f2_74[0]", "2.10.d": _P2 + "Table_Line1_Part2[0].Row10[0].f2_78[0]", "2.10.e": _P2 + "Table_Line1_Part2[0].Row10[0].f2_79[0]", "2.10.f": _P2 + "Table_Line1_Part2[0].Row10[0].f2_80[0]", "2.10.g": _P2 + "Table_Line1_Part2[0].Row10[0].f2_81[0]", "2.10.h": _P2 + "Table_Line1_Part2[0].Row10[0].f2_82[0]", "2.11.d": _P2 + "Table_Line1_Part2[0].Row11[0].f2_86[0]", "2.11.e": _P2 + "Table_Line1_Part2[0].Row11[0].f2_87[0]", "2.11.f": _P2 + "Table_Line1_Part2[0].Row11[0].f2_88[0]", "2.11.g": _P2 + "Table_Line1_Part2[0].Row11[0].f2_89[0]", "2.11.h": _P2 + "Table_Line1_Part2[0].Row11[0].f2_90[0]"},
+        "texts": {"1.1.a": _P1 + "Table_Line1_Part1[0].Row1[0].f1_03[0]", "1.1.b": _P1 + "Table_Line1_Part1[0].Row1[0].f1_04[0]", "1.1.c": _P1 + "Table_Line1_Part1[0].Row1[0].f1_05[0]", "1.2.a": _P1 + "Table_Line1_Part1[0].Row2[0].f1_11[0]", "1.2.b": _P1 + "Table_Line1_Part1[0].Row2[0].f1_12[0]", "1.2.c": _P1 + "Table_Line1_Part1[0].Row2[0].f1_13[0]", "1.3.a": _P1 + "Table_Line1_Part1[0].Row3[0].f1_19[0]", "1.3.b": _P1 + "Table_Line1_Part1[0].Row3[0].f1_20[0]", "1.3.c": _P1 + "Table_Line1_Part1[0].Row3[0].f1_21[0]", "1.4.a": _P1 + "Table_Line1_Part1[0].Row4[0].f1_27[0]", "1.4.b": _P1 + "Table_Line1_Part1[0].Row4[0].f1_28[0]", "1.4.c": _P1 + "Table_Line1_Part1[0].Row4[0].f1_29[0]", "1.5.a": _P1 + "Table_Line1_Part1[0].Row5[0].f1_35[0]", "1.5.b": _P1 + "Table_Line1_Part1[0].Row5[0].f1_36[0]", "1.5.c": _P1 + "Table_Line1_Part1[0].Row5[0].f1_37[0]", "1.6.a": _P1 + "Table_Line1_Part1[0].Row6[0].f1_43[0]", "1.6.b": _P1 + "Table_Line1_Part1[0].Row6[0].f1_44[0]", "1.6.c": _P1 + "Table_Line1_Part1[0].Row6[0].f1_45[0]", "1.7.a": _P1 + "Table_Line1_Part1[0].Row7[0].f1_51[0]", "1.7.b": _P1 + "Table_Line1_Part1[0].Row7[0].f1_52[0]", "1.7.c": _P1 + "Table_Line1_Part1[0].Row7[0].f1_53[0]", "1.8.a": _P1 + "Table_Line1_Part1[0].Row8[0].f1_59[0]", "1.8.b": _P1 + "Table_Line1_Part1[0].Row8[0].f1_60[0]", "1.8.c": _P1 + "Table_Line1_Part1[0].Row8[0].f1_61[0]", "1.9.a": _P1 + "Table_Line1_Part1[0].Row9[0].f1_67[0]", "1.9.b": _P1 + "Table_Line1_Part1[0].Row9[0].f1_68[0]", "1.9.c": _P1 + "Table_Line1_Part1[0].Row9[0].f1_69[0]", "1.10.a": _P1 + "Table_Line1_Part1[0].Row10[0].f1_75[0]", "1.10.b": _P1 + "Table_Line1_Part1[0].Row10[0].f1_76[0]", "1.10.c": _P1 + "Table_Line1_Part1[0].Row10[0].f1_77[0]", "1.11.a": _P1 + "Table_Line1_Part1[0].Row11[0].f1_83[0]", "1.11.b": _P1 + "Table_Line1_Part1[0].Row11[0].f1_84[0]", "1.11.c": _P1 + "Table_Line1_Part1[0].Row11[0].f1_85[0]", "2.1.a": _P2 + "Table_Line1_Part2[0].Row1[0].f2_03[0]", "2.1.b": _P2 + "Table_Line1_Part2[0].Row1[0].f2_04[0]", "2.1.c": _P2 + "Table_Line1_Part2[0].Row1[0].f2_05[0]", "2.2.a": _P2 + "Table_Line1_Part2[0].Row2[0].f2_11[0]", "2.2.b": _P2 + "Table_Line1_Part2[0].Row2[0].f2_12[0]", "2.2.c": _P2 + "Table_Line1_Part2[0].Row2[0].f2_13[0]", "2.3.a": _P2 + "Table_Line1_Part2[0].Row3[0].f2_19[0]", "2.3.b": _P2 + "Table_Line1_Part2[0].Row3[0].f2_20[0]", "2.3.c": _P2 + "Table_Line1_Part2[0].Row3[0].f2_21[0]", "2.4.a": _P2 + "Table_Line1_Part2[0].Row4[0].f2_27[0]", "2.4.b": _P2 + "Table_Line1_Part2[0].Row4[0].f2_28[0]", "2.4.c": _P2 + "Table_Line1_Part2[0].Row4[0].f2_29[0]", "2.5.a": _P2 + "Table_Line1_Part2[0].Row5[0].f2_35[0]", "2.5.b": _P2 + "Table_Line1_Part2[0].Row5[0].f2_36[0]", "2.5.c": _P2 + "Table_Line1_Part2[0].Row5[0].f2_37[0]", "2.6.a": _P2 + "Table_Line1_Part2[0].Row6[0].f2_43[0]", "2.6.b": _P2 + "Table_Line1_Part2[0].Row6[0].f2_44[0]", "2.6.c": _P2 + "Table_Line1_Part2[0].Row6[0].f2_45[0]", "2.7.a": _P2 + "Table_Line1_Part2[0].Row7[0].f2_51[0]", "2.7.b": _P2 + "Table_Line1_Part2[0].Row7[0].f2_52[0]", "2.7.c": _P2 + "Table_Line1_Part2[0].Row7[0].f2_53[0]", "2.8.a": _P2 + "Table_Line1_Part2[0].Row8[0].f2_59[0]", "2.8.b": _P2 + "Table_Line1_Part2[0].Row8[0].f2_60[0]", "2.8.c": _P2 + "Table_Line1_Part2[0].Row8[0].f2_61[0]", "2.9.a": _P2 + "Table_Line1_Part2[0].Row9[0].f2_67[0]", "2.9.b": _P2 + "Table_Line1_Part2[0].Row9[0].f2_68[0]", "2.9.c": _P2 + "Table_Line1_Part2[0].Row9[0].f2_69[0]", "2.10.a": _P2 + "Table_Line1_Part2[0].Row10[0].f2_75[0]", "2.10.b": _P2 + "Table_Line1_Part2[0].Row10[0].f2_76[0]", "2.10.c": _P2 + "Table_Line1_Part2[0].Row10[0].f2_77[0]", "2.11.a": _P2 + "Table_Line1_Part2[0].Row11[0].f2_83[0]", "2.11.b": _P2 + "Table_Line1_Part2[0].Row11[0].f2_84[0]", "2.11.c": _P2 + "Table_Line1_Part2[0].Row11[0].f2_85[0]"},
+        "boxes": {"box1": _P1 + "c1_1[0]", "box2": _P2 + "c2_1[0]"},     # /1 = box A (Part I), box D (Part II)
+        "descriptions": {},
+    }},
+    "schedule_e": {2025: {
+        "name": _P1 + "f1_1[0]", "ssn": _P1 + "f1_2[0]",
+        "lines": {"3.A": _P1 + "Table_Income[0].Line3[0].f1_16[0]", "4.A": _P1 + "Table_Income[0].Line4[0].f1_19[0]",
+                  "19.A": _P1 + "Table_Expenses[0].Line19[0].f1_65[0]", "20.A": _P1 + "Table_Expenses[0].Line20[0].f1_68[0]",
+                  "21.A": _P1 + "Table_Expenses[0].Line21[0].f1_71[0]", "22.A": _P1 + "Table_Expenses[0].Line22[0].f1_74[0]",
+                  "23a": _P1 + "f1_77[0]", "23b": _P1 + "f1_78[0]", "23e": _P1 + "f1_81[0]", "24": _P1 + "f1_82[0]",
+                  "25": _P1 + "f1_83[0]", "26": _P1 + "f1_84[0]", "28.A.g": _P2 + "Table_Line28g-k[0].RowA[0].f2_15[0]", "28.A.h": _P2 + "Table_Line28g-k[0].RowA[0].f2_16[0]", "28.A.i": _P2 + "Table_Line28g-k[0].RowA[0].f2_17[0]", "28.A.j": _P2 + "Table_Line28g-k[0].RowA[0].f2_18[0]", "28.A.k": _P2 + "Table_Line28g-k[0].RowA[0].f2_19[0]", "28.B.g": _P2 + "Table_Line28g-k[0].RowB[0].f2_20[0]", "28.B.h": _P2 + "Table_Line28g-k[0].RowB[0].f2_21[0]", "28.B.i": _P2 + "Table_Line28g-k[0].RowB[0].f2_22[0]", "28.B.j": _P2 + "Table_Line28g-k[0].RowB[0].f2_23[0]", "28.B.k": _P2 + "Table_Line28g-k[0].RowB[0].f2_24[0]", "28.C.g": _P2 + "Table_Line28g-k[0].RowC[0].f2_25[0]", "28.C.h": _P2 + "Table_Line28g-k[0].RowC[0].f2_26[0]", "28.C.i": _P2 + "Table_Line28g-k[0].RowC[0].f2_27[0]", "28.C.j": _P2 + "Table_Line28g-k[0].RowC[0].f2_28[0]", "28.C.k": _P2 + "Table_Line28g-k[0].RowC[0].f2_29[0]", "28.D.g": _P2 + "Table_Line28g-k[0].RowD[0].f2_30[0]", "28.D.h": _P2 + "Table_Line28g-k[0].RowD[0].f2_31[0]", "28.D.i": _P2 + "Table_Line28g-k[0].RowD[0].f2_32[0]", "28.D.j": _P2 + "Table_Line28g-k[0].RowD[0].f2_33[0]", "28.D.k": _P2 + "Table_Line28g-k[0].RowD[0].f2_34[0]",
+                  "29a.h": _P2 + "f2_36[0]", "29a.k": _P2 + "f2_39[0]", "29b.g": _P2 + "f2_40[0]",
+                  "29b.i": _P2 + "f2_42[0]", "29b.j": _P2 + "f2_43[0]", "30": _P2 + "f2_45[0]", "31": _P2 + "f2_46[0]",
+                  "32": _P2 + "f2_47[0]", "41": _P2 + "f2_78[0]"},
+        "texts": {"19.desc": _P1 + "Table_Expenses[0].Line19[0].f1_64[0]", "28.A.name": _P2 + "Table_Line28a-f[0].RowA[0].f2_3[0]", "28.B.name": _P2 + "Table_Line28a-f[0].RowB[0].f2_6[0]", "28.C.name": _P2 + "Table_Line28a-f[0].RowC[0].f2_9[0]", "28.D.name": _P2 + "Table_Line28a-f[0].RowD[0].f2_12[0]"},
+        "descriptions": {},
+    }},
     "form_8959": {2025: {"name": _P1 + "f1_1[0]", "ssn": _P1 + "f1_2[0]", "lines": {"1": _P1 + "f1_3[0]", "2": _P1 + "f1_4[0]", "3": _P1 + "f1_5[0]", "4": _P1 + "f1_6[0]", "5": _P1 + "f1_7[0]", "6": _P1 + "f1_8[0]", "7": _P1 + "f1_9[0]", "8": _P1 + "f1_10[0]", "9": _P1 + "f1_11[0]", "10": _P1 + "f1_12[0]", "11": _P1 + "f1_13[0]", "12": _P1 + "f1_14[0]", "13": _P1 + "f1_15[0]", "14": _P1 + "f1_16[0]", "15": _P1 + "f1_17[0]", "16": _P1 + "f1_18[0]", "17": _P1 + "f1_19[0]", "18": _P1 + "f1_20[0]", "19": _P1 + "f1_21[0]", "20": _P1 + "f1_22[0]", "21": _P1 + "f1_23[0]", "22": _P1 + "f1_24[0]", "23": _P1 + "f1_25[0]", "24": _P1 + "f1_26[0]"},
                          "descriptions": {}}},
     "form_8960": {2025: {"name": _P1 + "f1_1[0]", "ssn": _P1 + "f1_2[0]", "lines": {"1": _P1 + "f1_3[0]", "2": _P1 + "f1_4[0]", "3": _P1 + "f1_5[0]", "4a": _P1 + "f1_6[0]", "4b": _P1 + "f1_7[0]", "4c": _P1 + "f1_8[0]", "5a": _P1 + "f1_9[0]", "5b": _P1 + "f1_10[0]", "5c": _P1 + "f1_11[0]", "5d": _P1 + "f1_12[0]", "6": _P1 + "f1_13[0]", "7": _P1 + "f1_14[0]", "8": _P1 + "f1_15[0]", "9a": _P1 + "f1_16[0]", "9b": _P1 + "f1_17[0]", "9c": _P1 + "f1_18[0]", "9d": _P1 + "f1_19[0]", "10": _P1 + "f1_20[0]", "11": _P1 + "f1_21[0]", "12": _P1 + "f1_22[0]", "13": _P1 + "f1_23[0]", "14": _P1 + "f1_24[0]", "15": _P1 + "f1_25[0]", "16": _P1 + "f1_26[0]", "17": _P1 + "f1_27[0]"},
@@ -279,7 +315,8 @@ def _items_by_line(income_items: list[dict]) -> dict[str, list[dict]]:
     return by_line
 
 
-def schedule_1(result: dict, income_items: list[dict], sch_c: dict | None = None, sch_se: dict | None = None) -> dict:
+def schedule_1(result: dict, income_items: list[dict], sch_c: dict | None = None, sch_se: dict | None = None,
+               sch_e: dict | None = None) -> dict:
     """Schedule 1: additional income (Part I, total on line 10 -> 1040 line 8) and adjustments (Part II, total on line
     26 -> 1040 line 10). Line 3 is Schedule C line 31 and line 15 Schedule SE line 13 when those are given."""
     by_line = _items_by_line(income_items)
@@ -292,8 +329,11 @@ def schedule_1(result: dict, income_items: list[dict], sch_c: dict | None = None
         s.put("3", schedule_c + sum(i.get("amount", 0) for i in nec),
               (["Schedule C, line 31"] if schedule_c else []) + [_item_source(i) for i in nec])
     line5 = by_line.get("5", [])
-    s.put("5", result.get("rental_net", 0) + sum(i.get("amount", 0) for i in line5),
-          ["Schedule E, line 26"] + [_item_source(i) for i in line5])
+    if sch_e is not None:
+        s.put("5", sch_e["lines"].get("41", {}).get("amount", 0), "Schedule E, line 41", rounded=True)
+    else:
+        s.put("5", result.get("rental_net", 0) + sum(i.get("amount", 0) for i in line5),
+              ["Schedule E, line 26"] + [_item_source(i) for i in line5])
     s.put("7", sum(i.get("amount", 0) for i in by_line.get("7", [])), [_item_source(i) for i in by_line.get("7", [])])
     other = by_line.get("8z", [])
     s.put("8z", sum(i.get("amount", 0) for i in other), [_item_source(i) for i in other])
@@ -510,6 +550,11 @@ def _schedule_header(kind: str, header: dict, fields: dict) -> tuple[dict, dict,
         if split(student.get("ssn")):
             for i, part in enumerate(split(student["ssn"]), 1):
                 texts[fields["texts"][f"student.ssn.{i}"]] = part
+    if kind == "schedule_d":
+        if header.get("qof_disposal") is None:
+            notes.append("Schedule D: answer the qualified opportunity fund question at the top.")
+        else:
+            boxes[fields["boxes"]["qof"]] = "/1" if header["qof_disposal"] else "/2"
     if kind == "form_8995":
         business = header.get("business") or {}
         if business.get("name") or business.get("description"):
@@ -1054,7 +1099,153 @@ def form_8863(result: dict, f, schedule_3_line_3: int) -> dict | None:
     return {"form": "form_8863", "lines": s.lines, "descriptions": {}, "texts": texts, "to_complete": notes}
 
 
-def form_1040(result: dict, income_items: list[dict], document_types: dict | None = None) -> dict:
+def form_8949(income_items: list[dict], document_data: dict | None, entered: dict) -> dict | None:
+    """Form 8949: one row for each Form 1099-B (proceeds, cost and gain from the document) in Part I (short-term) or
+    Part II (long-term), and one row for gains entered on the return without a document. Basis is taken as reported
+    to the IRS (box A or D), with a note to change it. Totals on line 2 go to Schedule D lines 1b and 8b."""
+    document_data = document_data or {}
+    s = _Lines()
+    texts, notes, rows = {}, [], {"1": 0, "2": 0}
+    for part, kind, entered_net in (("1", "short_term_gain", entered.get("short", 0)),
+                                    ("2", "long_term_gain", entered.get("long", 0))):
+        lines = []
+        for item in (i for i in income_items if i.get("type") == kind):
+            data = document_data.get(item.get("source_doc_id")) or {}
+            if "proceeds" not in data:
+                if "K-1" not in (item.get("description") or ""):   # K-1 gains go on Schedule D lines 5 and 12
+                    lines.append((item.get("description") or "Sales entered on the return", None, None,
+                                  item.get("amount", 0), _item_source(item)))
+                    notes.append(f"Form 8949: enter the proceeds and cost for {item.get('description') or kind}.")
+                continue
+            payer = data.get("payer") or data.get("employer") or "broker"
+            lines.append((f"Sales reported on Form 1099-B ({payer})", data.get("proceeds"), data.get("cost_basis"),
+                          item.get("amount", 0), _item_source(item)))
+        if entered_net:
+            lines.append(("Sales entered on the return", None, None, entered_net, "Gains entered on the return"))
+            notes.append(f"Form 8949 Part {'I' if part == '1' else 'II'}: enter the proceeds and cost of the sales "
+                         "entered on the return without a Form 1099-B.")
+        for n, (description, proceeds, cost, gain, source) in enumerate(lines[:11], 1):
+            texts[f"{part}.{n}.a"] = description
+            texts[f"{part}.{n}.b"] = texts[f"{part}.{n}.c"] = "VARIOUS"
+            if proceeds is not None:
+                s.put(f"{part}.{n}.d", proceeds, source)
+                s.put(f"{part}.{n}.e", cost or 0, source)
+            s.put(f"{part}.{n}.h", gain, source)
+        if len(lines) > 11:
+            notes.append(f"Form 8949 Part {'I' if part == '1' else 'II'}: more than 11 rows; continue on another page.")
+        rows[part] = len(lines)
+        for col in ("d", "e", "h"):
+            s.put(f"{part}.2.{col}", sum(s(f"{part}.{n}.{col}") for n in range(1, min(len(lines), 11) + 1)),
+                  f"Part {'I' if part == '1' else 'II'}, column ({col})", rounded=True)
+    if not rows["1"] and not rows["2"]:
+        return None
+    notes.append("Form 8949: the boxes assume the broker reported the basis to the IRS (A short-term, D long-term); "
+                 "check Form 1099-B box 12.")
+    boxes = {}
+    if rows["1"]:
+        boxes["box1"] = "/1"
+    if rows["2"]:
+        boxes["box2"] = "/1"
+    return {"form": "form_8949", "lines": s.lines, "descriptions": {}, "texts": texts, "boxes": boxes,
+            "to_complete": notes}
+
+
+def schedule_d(result: dict, income_items: list[dict], f8949: dict | None) -> dict | None:
+    """Schedule D, worked on the form: Form 8949 totals (lines 1b and 8b), K-1 gains (5, 12), capital gain
+    distributions (13), lines 7, 15 and 16, the loss limit on line 21, and the questions on lines 17, 20 and 22.
+    Line 16 (or 21 for a loss) goes to 1040 line 7a. Carryovers (6, 14) are not entered."""
+    capital = result.get("capital_gains") or {}
+    k1 = {k: [i for i in income_items if i.get("type") == k and "K-1" in (i.get("description") or "")]
+          for k in ("short_term_gain", "long_term_gain")}
+    distributions = [i for i in income_items if i.get("type") == "capital_gain_distributions"]
+    if f8949 is None and not k1["short_term_gain"] and not k1["long_term_gain"] and not distributions:
+        return None
+    s = _Lines(keep=("16",))
+    texts, boxes, notes = {}, {}, []
+    eight = (f8949 or {}).get("lines", {})
+    get = lambda key: eight.get(key, {}).get("amount", 0)
+    for line, part in (("1b", "1"), ("8b", "2")):
+        if get(f"{part}.2.h") or get(f"{part}.2.d"):
+            s.put(f"{line}.d", get(f"{part}.2.d"), "Form 8949, line 2, column (d)", rounded=True)
+            s.put(f"{line}.e", get(f"{part}.2.e"), "Form 8949, line 2, column (e)", rounded=True)
+            s.put(f"{line}.h", get(f"{part}.2.h"), "Form 8949, line 2, column (h)", rounded=True)
+    s.put("5", sum(i.get("amount", 0) for i in k1["short_term_gain"]), [_item_source(i) for i in k1["short_term_gain"]])
+    s.put("7", s("1b.h") + s("5"), "Lines 1a through 6, column (h)", rounded=True)
+    s.put("12", sum(i.get("amount", 0) for i in k1["long_term_gain"]), [_item_source(i) for i in k1["long_term_gain"]])
+    s.put("13", sum(i.get("amount", 0) for i in distributions), [_item_source(i) for i in distributions])
+    s.put("15", s("8b.h") + s("12") + s("13"), "Lines 8a through 14, column (h)", rounded=True)
+    s.put("16", s("7") + s("15"), "Lines 7 and 15", rounded=True)
+    if s("16") > 0:
+        boxes["17"] = "/1" if s("15") > 0 else "/2"
+        if s("15") > 0:
+            boxes["20"] = "/1"                       # lines 18 and 19 zero: Qualified Dividends and Capital Gain worksheet
+    elif s("16") < 0:
+        limit = abs(capital.get("loss_limit") or (1500 if result.get("filing_status") == "married_filing_separately"
+                                                   else 3000))
+        s.put("21", min(-s("16"), limit), "The smaller of the loss on line 16 or the limit", rounded=True)
+    if not (s("16") > 0 and s("15") > 0):
+        boxes["22"] = "/1" if (result.get("qualified_dividends") or 0) > 0 else "/2"
+    return {"form": "schedule_d", "lines": s.lines, "descriptions": {}, "texts": texts, "boxes": boxes,
+            "to_complete": notes}
+
+
+def schedule_e(result: dict, income_items: list[dict]) -> dict | None:
+    """Schedule E: property A (rents from Forms 1099-MISC and those entered, royalties, expenses entered) in Part I,
+    and one row for each Schedule K-1 in Part II (box 1 as nonpassive, box 2 rental real estate as passive). Line 41
+    goes to Schedule 1 line 5. The passive activity loss limit (Form 8582) is not computed."""
+    rents = [i for i in income_items if i.get("type") == "rental"]
+    royalties = [i for i in income_items if i.get("type") == "royalties"]
+    k1 = [i for i in income_items if i.get("type") in ("k1_ordinary_income", "k1_rental")]
+    entered_rent = result.get("rental_income_entered") or 0
+    entered_expenses = result.get("rental_expenses_entered") or 0
+    if not (rents or royalties or k1 or entered_rent or entered_expenses):
+        return None
+    s = _Lines(keep=("41",))
+    texts, notes = {}, []
+    if rents or royalties or entered_rent or entered_expenses:
+        s.put("3.A", sum(i.get("amount", 0) for i in rents) + entered_rent,
+              [_item_source(i) for i in rents] + (["Rents entered on the return"] if entered_rent else []))
+        s.put("4.A", sum(i.get("amount", 0) for i in royalties), [_item_source(i) for i in royalties])
+        s.put("19.A", entered_expenses, "Rental expenses entered on the return")
+        if s("19.A"):
+            texts["19.desc"] = "Expenses entered on the return"
+        s.put("20.A", s("19.A"), "Lines 5 through 19", rounded=True)
+        s.put("21.A", s("3.A") + s("4.A") - s("20.A"), "Lines 3 and 4 minus line 20", rounded=True)
+        if s("21.A") < 0:
+            s.put("22.A", -s("21.A"), "Rental loss (the Form 8582 limit is not computed)", rounded=True)
+            notes.append("Schedule E line 22: check the passive activity loss limit (Form 8582).")
+        s.put("23a", s("3.A"), "Line 3, all properties", rounded=True)
+        s.put("23b", s("4.A"), "Line 4, all properties", rounded=True)
+        s.put("23e", s("20.A"), "Line 20, all properties", rounded=True)
+        s.put("24", max(0, s("21.A")), "Positive amounts on line 21", rounded=True)
+        s.put("25", s("22.A"), "Losses on line 22", rounded=True)
+        s.put("26", s("24") - s("25"), "Line 24 minus line 25", rounded=True)
+        notes.append("Schedule E line 1: enter the property's address, type and days rented.")
+    for n, item in enumerate(k1[:4]):
+        row = "ABCD"[n]
+        texts[f"28.{row}.name"] = (item.get("description") or "Partnership").split("(K-1")[0].strip()
+        passive = item.get("type") == "k1_rental"
+        amount = item.get("amount", 0)
+        column = ("h" if amount >= 0 else "g") if passive else ("k" if amount >= 0 else "i")
+        s.put(f"28.{row}.{column}", abs(amount), _item_source(item))
+    if k1:
+        rows = "ABCD"[:min(len(k1), 4)]
+        for col in ("h", "k"):
+            s.put(f"29a.{col}", sum(s(f"28.{r}.{col}") for r in rows), f"Line 28, column ({col})", rounded=True)
+        for col in ("g", "i", "j"):
+            s.put(f"29b.{col}", sum(s(f"28.{r}.{col}") for r in rows), f"Line 28, column ({col})", rounded=True)
+        s.put("30", s("29a.h") + s("29a.k"), "Line 29a, columns (h) and (k)", rounded=True)
+        s.put("31", s("29b.g") + s("29b.i") + s("29b.j"), "Line 29b, columns (g), (i) and (j)", rounded=True)
+        s.put("32", s("30") - s("31"), "Line 30 minus line 31", rounded=True)
+        notes.append("Schedule E Part II: enter each partnership's EIN and the boxes in columns (b) to (f).")
+        if len(k1) > 4:
+            notes.append("Schedule E Part II: more than four Schedules K-1; continue on another page.")
+    s.put("41", s("26") + s("32") + s("37") + s("39") + s("40"), "Lines 26, 32, 37, 39 and 40", rounded=True)
+    return {"form": "schedule_e", "lines": s.lines, "descriptions": {}, "texts": texts, "to_complete": notes}
+
+
+def form_1040(result: dict, income_items: list[dict], document_types: dict | None = None,
+              document_data: dict | None = None) -> dict:
     """The Form 1040 lines of a calculated return, in whole dollars, each with its sources, and the schedules it needs.
 
     document_types maps a source_doc_id to its document type ("w2", "1099_int", ...), so that withholding goes to the
@@ -1066,7 +1257,10 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
     to_complete: list[str] = []
     sc = schedule_c(result, income_items)
     sse = schedule_se(result, sc["lines"].get("31", {}).get("amount", 0) if sc else 0, result.get("tax_year"))
-    s1, s2, s3 = schedule_1(result, income_items, sc, sse), schedule_2(result, sse), schedule_3(result)
+    s8949 = form_8949(income_items, document_data, result.get("capital_gain_inputs") or {})
+    sd = schedule_d(result, income_items, s8949)
+    se = schedule_e(result, income_items)
+    s1, s2, s3 = schedule_1(result, income_items, sc, sse, se), schedule_2(result, sse), schedule_3(result)
     total = lambda schedule, line: schedule["lines"].get(line, {}).get("amount", 0)
 
     by_line = _items_by_line(income_items)
@@ -1080,9 +1274,6 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
         f.put("6a", sum(i.get("amount", 0) for i in by_line["6b"]), [_item_source(i) for i in by_line["6b"]])
         f.put("6b", (result.get("social_security") or {}).get("taxable", 0),
               "Social Security Benefits Worksheet (1040 instructions, line 6b)")
-    if by_line.get("5"):
-        to_complete.append("Schedule E (rents, royalties, partnership income on Schedule 1 line 5) is not filled; "
-                           "attach it.")
     f.put("1z", f("1a"), "Line 1a (lines 1b to 1h are not used)", rounded=True)
     if sb is not None:
         f.put("2b", total(sb, "4"), "Schedule B, line 4", rounded=True)
@@ -1090,7 +1281,13 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
 
     capital = result.get("capital_gains") or {}
     seven = capital.get("schedule_d_line", 0) + sum(i.get("amount", 0) for i in by_line.get("7a", []))
-    f.put("7a", seven, ["Schedule D, line 16 (or line 21 for a loss)"] + [_item_source(i) for i in by_line.get("7a", [])])
+    if sd is not None:
+        d_line = total(sd, "16") if total(sd, "16") >= 0 else -total(sd, "21")
+        seven = d_line + sum(i.get("amount", 0) for i in by_line.get("7a", []))
+        f.put("7a", seven, ["Schedule D, line 16 (or line 21 for a loss)"] + [_item_source(i) for i in by_line.get("7a", [])],
+              rounded=not by_line.get("7a"))
+    else:
+        f.put("7a", seven, ["Schedule D, line 16 (or line 21 for a loss)"] + [_item_source(i) for i in by_line.get("7a", [])])
     f.put("8", total(s1, "10"), "Schedule 1, line 10", rounded=True)
     f.put("9", sum(f(l) for l in ("1z", "2b", "3b", "4b", "5b", "6b", "7a", "8")),
           "Lines 1z, 2b, 3b, 4b, 5b, 6b, 7a and 8", rounded=True)
@@ -1183,7 +1380,7 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
     elif f("24") > f("33"):
         f.put("37", f("24") - f("33"), "Line 24 minus line 33", rounded=True)
 
-    schedules = {s["form"]: s for s in (s1, s1a, s2, s3, sa, sb, sc, sse, f8812, f8863, f8880, f8995,
+    schedules = {s["form"]: s for s in (s1, s1a, s2, s3, sa, sb, sc, sd, s8949, se, sse, f8812, f8863, f8880, f8995,
                                          *tax_forms.values())
                  if s is not None and (s["form"] == "schedule_c" or any(e["amount"] for e in s["lines"].values()))}
     for schedule in schedules.values():

@@ -588,6 +588,8 @@ def calculate_full_return(
     Returns a dict with all calculations, line items, and summary.
     """
     year_data(tax_year)                  # refuse an unsupported year before calculating anything
+    # Gains and rents entered as amounts (not from documents), for Form 8949 and Schedule E
+    capital_gain_inputs = {"short": short_term_gains - short_term_losses, "long": long_term_gains - long_term_losses}
     calculations = []
 
     # Total income: every item except payments (withholding and estimated tax are 1040 lines 25 and 26, not income)
@@ -872,6 +874,8 @@ def calculate_full_return(
         "schedule_se": schedule_se_result if se_income else None,
         "medicare_wages": medicare_wages, "net_investment_income": net_investment_income,
         "rental_net": rental_net,
+        "capital_gain_inputs": capital_gain_inputs,
+        "rental_income_entered": rental_income, "rental_expenses_entered": rental_expenses,
         "rental_nii": rental_nii,
         "social_security": ss_result,
         "ptc_inputs": {"coverage": marketplace_coverage, "additions": household_income_additions,

@@ -56,7 +56,8 @@ def official_1040(store, return_id: str, output_path: str, header: dict | None =
         marks = ", ".join("?" for _ in doc_ids)
         rows = store.conn.execute(f"SELECT id, type FROM documents WHERE id IN ({marks})", doc_ids).fetchall()
         document_types = {row[0]: row[1] for row in rows}
-    form = form_1040(result, income_items, document_types)
+    document_data = {d["id"]: d.get("extracted_data") or {} for d in store.get_return_documents(return_id)}
+    form = form_1040(result, income_items, document_types, document_data)
 
     dependents = store.conn.execute("SELECT first_name, last_name, ssn_encrypted, relationship, months_lived, "
                                     "is_student, is_disabled FROM dependents WHERE taxpayer_id = ?",
