@@ -1,0 +1,144 @@
+"""Golden returns: whole returns whose 1040 lines were worked out by hand from the IRS rules, one case per situation.
+
+Each case states its inputs the way the documents give them (W-2 boxes, 1099 amounts, Schedule C, children) and the
+lines a correct 2025 or 2026 Form 1040 shows, with the arithmetic in the comment. An adapter feeds the inputs to
+calculate_full_return as it is today. A line the calculator gets wrong is marked as an expected failure naming the
+review finding (docs: "yoraito-tax review and plan"); the marks are strict, so the PR that fixes a finding must remove
+them. Amounts are compared to the dollar (IRS lines are whole dollars), with $2 allowed for rounding.
+
+Tax on taxable income under $100,000 comes from the IRS Tax Table, which taxes the midpoint of each $50 row (1040
+instructions, line 16); at $100,000 and over, from the Tax Computation Worksheet (the exact formula).
+"""
+
+from dataclasses import dataclass, field
+
+import pytest
+
+from yoraito_tax.calculator import calculate_full_return
+
+TOLERANCE = 2
+
+
+@dataclass
+class Case:
+    name: str
+    year: int
+    status: str
+    wages: float = 0.0              # W-2 box 1
+    withheld: float = 0.0           # W-2 box 2 and 1099 box 4
+    interest: float = 0.0           # 1099-INT box 1
+    long_term: float = 0.0          # Schedule D net long-term (negative for a loss)
+    short_term: float = 0.0         # Schedule D net short-term
+    schedule_c_profit: float = 0.0  # Schedule C line 31
+    children: int = 0               # qualifying children under 17 who also qualify for EITC
+    salt: float = 0.0               # Schedule A
+    mortgage_interest: float = 0.0
+    expected: dict = field(default_factory=dict)   # 1040 line -> amount
+    wrong: dict = field(default_factory=dict)      # 1040 line -> finding the calculator fails on
+
+
+def run(case: Case) -> dict:
+    """The calculator's 1040 lines for a case, through the API as it is."""
+    items = []
+    if case.wages:
+        items.append({"type": "wages", "amount": case.wages})
+    if case.interest:
+        items.append({"type": "interest", "amount": case.interest})
+    if case.withheld:
+        items.append({"type": "withholding", "amount": case.withheld})
+    r = calculate_full_return(
+        case.status, items, [], [], tax_year=case.year, num_qualifying_children=case.children,
+        long_term_gains=max(case.long_term, 0), long_term_losses=max(-case.long_term, 0),
+        short_term_gains=max(case.short_term, 0), short_term_losses=max(-case.short_term, 0),
+        se_gross_receipts=case.schedule_c_profit, use_itemized=bool(case.salt or case.mortgage_interest),
+        use_standard=not (case.salt or case.mortgage_interest), salt=case.salt, mortgage_interest=case.mortgage_interest,
+    )
+    owed = -r["refund_or_owed"]
+    return {"9 total income": r["total_income"], "11 AGI": r["agi"], "15 taxable income": r["taxable_income"],
+            "16 tax": r["federal_tax"], "24 total tax": r["total_tax"], "33 payments": r["total_payments"],
+            "34 refund": max(-owed, 0), "37 owed": max(owed, 0)}
+
+
+CASES = [
+    Case("single W-2 with withholding", 2025, "single", wages=75000, withheld=12000, expected={
+        "9 total income": 75000, "11 AGI": 75000,
+        "15 taxable income": 59250,           # 75,000 - 15,750
+        "16 tax": 7955,                       # Tax Table row 59,250-59,300: tax on 59,275 = 7,954.50
+        "24 total tax": 7955, "33 payments": 12000, "34 refund": 4045},
+        wrong={"9 total income": "A1 withholding counted as income", "11 AGI": "A1", "15 taxable income": "A1",
+               "16 tax": "A1, A14 Tax Table", "24 total tax": "A1", "34 refund": "A1"}),
+    Case("long-term gain taxed at 0% and 15%", 2025, "single", wages=40000, long_term=50000, expected={
+        "9 total income": 90000, "11 AGI": 90000, "15 taxable income": 74250,
+        # Qualified Dividends and Capital Gain Tax Worksheet: ordinary 24,250 -> Tax Table 2,675 (on 24,275);
+        # 0% on 48,350 - 24,250 = 24,100; 15% on the other 25,900 = 3,885.
+        "16 tax": 6560, "24 total tax": 6560, "37 owed": 6560},
+        wrong={"16 tax": "A2 no capital gains rates", "24 total tax": "A2", "37 owed": "A2"}),
+    Case("capital loss limited to $3,000", 2025, "single", wages=80000, long_term=-50000, expected={
+        "9 total income": 77000, "11 AGI": 77000, "15 taxable income": 61250,
+        "16 tax": 8395,                       # Tax Table on 61,275: 5,578.50 + 22% x 12,800
+        "24 total tax": 8395, "37 owed": 8395},
+        wrong={"9 total income": "A3 loss not capped", "11 AGI": "A3", "15 taxable income": "A3", "16 tax": "A3",
+               "24 total tax": "A3", "37 owed": "A3"}),
+    Case("capital loss limited to $1,500 when married filing separately", 2025, "married_filing_separately",
+         wages=60000, short_term=-10000, expected={
+        "9 total income": 58500, "11 AGI": 58500, "15 taxable income": 42750,
+        "16 tax": 4895,                       # Tax Table on 42,775: 1,192.50 + 12% x 30,850
+        "24 total tax": 4895, "37 owed": 4895},
+        wrong={"9 total income": "A3", "11 AGI": "A3", "15 taxable income": "A3", "16 tax": "A3",
+               "24 total tax": "A3", "37 owed": "A3"}),
+    Case("refundable EITC and ACTC", 2025, "head_of_household", wages=20000, withheld=500, children=2, expected={
+        "9 total income": 20000, "11 AGI": 20000, "15 taxable income": 0, "16 tax": 0, "24 total tax": 0,
+        # 500 withheld + EITC 7,152 (two children, earned income over 17,880, under the 23,350 phase-out)
+        # + ACTC 2,625 (15% of 20,000 - 2,500; under the 2 x 1,700 cap)
+        "33 payments": 10277, "34 refund": 10277},
+        wrong={"9 total income": "A1", "11 AGI": "A1", "33 payments": "A4 refundable credits lost",
+               "34 refund": "A4"}),
+    Case("joint W-2s in 2026", 2026, "married_filing_jointly", wages=120000, withheld=10000, expected={
+        "9 total income": 120000, "11 AGI": 120000,
+        "15 taxable income": 87800,           # 120,000 - 32,200
+        "16 tax": 10043,                      # Tax Table on 87,825: 2,480 + 12% x 63,025
+        "24 total tax": 10043, "33 payments": 10000, "37 owed": 43},
+        wrong={"9 total income": "A1", "11 AGI": "A1", "15 taxable income": "A1", "16 tax": "A1, A14",
+               "24 total tax": "A1", "37 owed": "A1"}),
+    Case("self-employed with QBI", 2025, "single", schedule_c_profit=50000, expected={
+        # SE tax: 50,000 x 92.35% = 46,175; x 15.3% = 7,064.78. Half, 3,532.39, is an adjustment.
+        "9 total income": 50000, "11 AGI": 46468,
+        # QBI: 20% of (50,000 - 3,532.39) = 9,293.52, limited to 20% of 30,717.61 = 6,143.52
+        "15 taxable income": 24574,
+        "16 tax": 2711,                       # Tax Table on 24,575: 1,192.50 + 12% x 12,650
+        "24 total tax": 9776,                 # 2,711 + SE tax 7,065
+        "37 owed": 9776},
+        wrong={"15 taxable income": "A8 QBI", "16 tax": "A8", "24 total tax": "A8", "37 owed": "A8"}),
+    Case("high income: Additional Medicare Tax and NIIT", 2025, "single", wages=260000, interest=20000, expected={
+        "9 total income": 280000, "11 AGI": 280000, "15 taxable income": 264250,
+        "16 tax": 62035,                      # worksheet: 57,231 + 35% x 13,725
+        # + Additional Medicare 0.9% x 60,000 = 540 + NIIT 3.8% x min(20,000, 80,000) = 760
+        "24 total tax": 63335, "37 owed": 63335},
+        wrong={"24 total tax": "A9 Medicare tax on total income", "37 owed": "A9"}),
+    Case("SALT over $10,000 deductible under the 2025 cap", 2025, "single", wages=100000, salt=15000,
+         mortgage_interest=12000, expected={
+        "9 total income": 100000, "11 AGI": 100000,
+        "15 taxable income": 73000,           # itemized 15,000 + 12,000 = 27,000
+        "16 tax": 10980,                      # Tax Table on 73,025: 5,578.50 + 22% x 24,550
+        "24 total tax": 10980, "37 owed": 10980},
+        wrong={"15 taxable income": "A11, B SALT cap $10,000", "16 tax": "A11", "24 total tax": "A11",
+               "37 owed": "A11"}),
+    Case("EITC with no children in 2026", 2026, "single", wages=15000, expected={
+        "9 total income": 15000, "11 AGI": 15000, "15 taxable income": 0, "16 tax": 0, "24 total tax": 0,
+        # 664 - 7.65% x (15,000 - 10,860) = 347.29; the EIC table gives about the same
+        "33 payments": 347, "34 refund": 347},
+        wrong={"33 payments": "A4, A5 EITC", "34 refund": "A4, A5"}),
+]
+
+
+def _params():
+    for case in CASES:
+        for line, amount in case.expected.items():
+            marks = [pytest.mark.xfail(reason=f"finding {case.wrong[line]}", strict=True)] if line in case.wrong else []
+            yield pytest.param(case, line, amount, id=f"{case.name} | {line}", marks=marks)
+
+
+@pytest.mark.parametrize("case,line,amount", list(_params()))
+def test_golden_return_line(case, line, amount):
+    got = run(case)[line]
+    assert abs(got - amount) <= TOLERANCE, f"{case.name}: line {line} is {got:,.2f}, should be {amount:,}"
