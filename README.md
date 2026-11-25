@@ -396,7 +396,7 @@ Build from scratch, but reuse shared Yoraito infrastructure for faster developme
   left to complete by hand (digital assets answer, missing SSNs, signature). A year whose IRS form is not bundled
   yet gets the summary layout (`report.generate_summary_pdf`). Schedules 1, 2 and 3 are filled on their IRS PDFs and
   put behind the 1040 in one file; the 1040's lines 8, 10, 17, 20, 23 and 31 are their totals. Schedules 1-A, A, B, C, SE and
-  8812 and Forms 6251, 8880, 8959, 8960 and 8995 follow when the return needs them, worked line by line on the forms. The other schedules
+  8812 and Forms 6251, 8863, 8880, 8959, 8960, 8962 and 8995 follow when the return needs them, worked line by line on the forms. The other schedules
   and forms come next.
 
 ### 7. Bulk Submissions (For CPAs / Tax Preparers)

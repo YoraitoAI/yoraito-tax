@@ -150,7 +150,9 @@ def test_fill_the_irs_form(tmp_path):
     assert values["Page1[0].Checkbox_ReadOrder[0].c1_8[1]"] == "/2"          # married filing jointly
     assert values[DEPENDENT_FIELDS[2025][0]["credit"]] == "/1"               # child tax credit
     assert "/XFA" not in reader.trailer["/Root"]["/AcroForm"]
-    assert done["to_complete"] == ["Digital assets question (page 1): answer Yes or No.",
+    assert done["to_complete"] == ["Form 8863 Part III: enter each student's name, SSN and school (lines 20 to 22) "
+                                   "and answer lines 23 to 26; the credit assumes the student qualifies.",
+                                   "Digital assets question (page 1): answer Yes or No.",
                                    "SSN for dependent Ava.", "Spouse's social security number (page 1).",
                                    "Sign and date the return (page 2)."]
 
@@ -217,9 +219,10 @@ def test_the_return_file_has_the_schedules_behind_the_1040(tmp_path):
     _, form = _schedules_return()
     done = fill_1040(form, {"first_name": "Rowan", "last_name": "Example", "ssn": "400001111", "digital_assets": False},
                      str(tmp_path / "return.pdf"))
-    assert done["forms"] == ["1040", "schedule_1", "schedule_2", "schedule_c", "schedule_se", "form_6251", "form_8995"]
+    assert done["forms"] == ["1040", "schedule_1", "schedule_2", "schedule_c", "schedule_se", "form_6251", "form_8995",
+                             "form_8962"]
     reader = PdfReader(done["path"])
-    assert len(reader.pages) == 13
+    assert len(reader.pages) == 15
     values = {k: v.get("/V") for k, v in reader.get_fields().items()}
     assert values["Schedule1_topmostSubform[0].Page1[0].f1_07[0]"] == "12,000"        # Schedule 1 line 3
     assert values["Schedule1_topmostSubform[0].Page1[0].f1_01[0]"] == "Rowan Example"
@@ -511,3 +514,70 @@ def test_amt_adds_back_the_seniors_deduction():
     assert seniors == 6000
     assert a["1a"] == form["lines"]["14"]["amount"] - seniors and a["1b"] == form["lines"]["11b"]["amount"] - a["1a"]
     assert abs(a["4"] - result["amt"]["amti"]) <= 1          # the calculator adds the $6,000 back too
+
+
+
+def test_form_8962_annual_with_a_capped_repayment():
+    items = [{"type": "wages", "amount": 45000}]
+    result = calculate_full_return("single", items, [], [], tax_year=2025, marketplace_coverage={
+        "enrollment_premium": 6000, "slcsp": 6500, "advance_payments": 5500})
+    form = form_1040(result, items)
+    p = _amounts(form, "form_8962")
+    # 45,000 / 15,060 = 298%; applicable figure 0.0592; 8a 2,664, 8b 222; credit min(6,000, 6,500 - 2,664) = 3,836
+    assert {k: p[k] for k in ("1", "2a", "3", "4", "8a", "8b", "11.a", "11.b", "11.c", "11.d", "11.e", "11.f",
+                              "24", "25", "27", "28", "29")} == \
+        {"1": 1, "2a": 45000, "3": 45000, "4": 15060, "8a": 2664, "8b": 222, "11.a": 6000, "11.b": 6500,
+         "11.c": 2664, "11.d": 3836, "11.e": 3836, "11.f": 5500, "24": 3836, "25": 5500, "27": 1664, "28": 975,
+         "29": 975}
+    sch = form["schedules"]["form_8962"]
+    assert sch["texts"] == {"5": "298", "7": "0.0592"} and sch["boxes"] == {"4": "/3", "9": "/2", "10": "/1"}
+    assert form["schedules"]["schedule_2"]["lines"]["1a"]["amount"] == 975
+
+
+def test_form_8962_monthly_with_a_net_credit():
+    items = [{"type": "wages", "amount": 40000}]
+    six = lambda v: [v] * 6 + [0] * 6
+    result = calculate_full_return("married_filing_jointly", items, [], [], tax_year=2025, marketplace_coverage={
+        "enrollment_premium": six(500), "slcsp": six(600), "advance_payments": six(450)})
+    form = form_1040(result, items)
+    p = _amounts(form, "form_8962")
+    # 195% of 20,440: 0.0180; 8a 720, 8b 60; each month min(500, 600 - 60) = 500; six months 3,000 against 2,700 paid
+    assert (p["8a"], p["8b"], p["12.e"], p["17.e"], p["24"], p["25"], p["26"]) == (720, 60, 500, 500, 3000, 2700, 300)
+    assert "18.e" not in p and form["schedules"]["form_8962"]["boxes"]["10"] == "/2"
+    assert form["schedules"]["schedule_3"]["lines"]["9"]["amount"] == 300 == form["lines"]["31"]["amount"]
+
+
+def test_form_8863_aotc_and_llc():
+    items = [{"type": "wages", "amount": 85000}]
+    result = calculate_full_return("single", items, [], [], tax_year=2025, aotc_expenses=[4000, 1500], llc_expenses=0)
+    form = form_1040(result, items)
+    e = _amounts(form, "form_8863")
+    # student 1: 2,000 + 25% of 2,000 = 2,500; student 2: 1,500; MAGI 85,000 -> (90,000 - 85,000) / 10,000 = 0.500
+    assert {k: e[k] for k in ("27", "28", "29", "30", "1", "2", "3", "4", "5", "7", "8", "9")} == \
+        {"27": 4000, "28": 2000, "29": 500, "30": 2500, "1": 4000, "2": 90000, "3": 85000, "4": 5000, "5": 10000,
+         "7": 2000, "8": 800, "9": 1200}
+    sch = form["schedules"]["form_8863"]
+    assert (sch["texts"]["6.whole"], sch["texts"]["6.frac"]) == ("0", "500")
+    assert form["lines"]["29"]["amount"] == 800 and e["19"] == form["schedules"]["schedule_3"]["lines"]["3"]["amount"]
+    assert any("each student after the first" in n for n in sch["to_complete"])
+    llc = form_1040(calculate_full_return("single", items, [], [], tax_year=2025, llc_expenses=12000), items)
+    l = _amounts(llc, "form_8863")
+    assert (l["10"], l["11"], l["12"], l["15"], l["18"], l["31"]) == (12000, 10000, 2000, 5000, 1000, 12000)
+
+
+def test_forms_8962_and_8863_in_the_return_file(tmp_path):
+    items = [{"type": "wages", "amount": 45000}]
+    result = calculate_full_return("single", items, [], [], tax_year=2025, aotc_expenses=[3000], marketplace_coverage={
+        "enrollment_premium": 6000, "slcsp": 6500, "advance_payments": 5500})
+    done = fill_1040(form_1040(result, items), {"first_name": "Rowan", "last_name": "Example", "ssn": "400001111",
+                                                 "digital_assets": False,
+                                                 "students": [{"name": "Ava Example", "ssn": "400009999"}]},
+                     str(tmp_path / "r.pdf"))
+    assert done["forms"][-2:] == ["form_8863", "form_8962"]
+    values = {k: v.get("/V") for k, v in PdfReader(done["path"]).get_fields().items()}
+    assert values["Form8962_topmostSubform[0].Page1[0].f1_9[0]"] == "0.0592"
+    assert values["Form8962_topmostSubform[0].Page1[0].c1_5[0]"] == "/1"                    # line 10 Yes (annual)
+    assert values["Form8962_topmostSubform[0].Page1[0].f1_96[0]"] == "975"                  # line 29
+    assert values["Form8863_topmostSubform[0].Page1[0].SocialSecurity[0].f1_3[0]"] == "00"
+    assert values["Form8863_topmostSubform[0].Page2[0].f2-5[0]"] == "Ava Example"
+    assert values["Form8863_topmostSubform[0].Page2[0].StudentSSN[0].f2_8[0]"] == "9999"
