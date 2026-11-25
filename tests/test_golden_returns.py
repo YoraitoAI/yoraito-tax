@@ -65,8 +65,7 @@ CASES = [
         "15 taxable income": 59250,           # 75,000 - 15,750
         "16 tax": 7955,                       # Tax Table row 59,250-59,300: tax on 59,275 = 7,954.50
         "24 total tax": 7955, "33 payments": 12000, "34 refund": 4045},
-        wrong={"9 total income": "A1 withholding counted as income", "11 AGI": "A1", "15 taxable income": "A1",
-               "16 tax": "A1, A14 Tax Table", "24 total tax": "A1", "34 refund": "A1"}),
+        wrong={"16 tax": "A14 Tax Table", "24 total tax": "A14", "34 refund": "A14"}),
     Case("long-term gain taxed at 0% and 15%", 2025, "single", wages=40000, long_term=50000, expected={
         "9 total income": 90000, "11 AGI": 90000, "15 taxable income": 74250,
         # Qualified Dividends and Capital Gain Tax Worksheet: ordinary 24,250 -> Tax Table 2,675 (on 24,275);
@@ -91,15 +90,13 @@ CASES = [
         # 500 withheld + EITC 7,152 (two children, earned income over 17,880, under the 23,350 phase-out)
         # + ACTC 2,625 (15% of 20,000 - 2,500; under the 2 x 1,700 cap)
         "33 payments": 10277, "34 refund": 10277},
-        wrong={"9 total income": "A1", "11 AGI": "A1", "33 payments": "A4 refundable credits lost",
-               "34 refund": "A4"}),
+        wrong={"33 payments": "A4 refundable credits lost", "34 refund": "A4"}),
     Case("joint W-2s in 2026", 2026, "married_filing_jointly", wages=120000, withheld=10000, expected={
         "9 total income": 120000, "11 AGI": 120000,
         "15 taxable income": 87800,           # 120,000 - 32,200
         "16 tax": 10043,                      # Tax Table on 87,825: 2,480 + 12% x 63,025
         "24 total tax": 10043, "33 payments": 10000, "37 owed": 43},
-        wrong={"9 total income": "A1", "11 AGI": "A1", "15 taxable income": "A1", "16 tax": "A1, A14",
-               "24 total tax": "A1", "37 owed": "A1"}),
+        wrong={"16 tax": "A14 Tax Table", "24 total tax": "A14", "37 owed": "A14"}),
     Case("self-employed with QBI", 2025, "single", schedule_c_profit=50000, expected={
         # SE tax: 50,000 x 92.35% = 46,175; x 15.3% = 7,064.78. Half, 3,532.39, is an adjustment.
         "9 total income": 50000, "11 AGI": 46468,

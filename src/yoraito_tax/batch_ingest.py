@@ -50,41 +50,11 @@ def ingest_batch(file_paths: list[str], taxpayer_id: str, year: int) -> list[dic
                 [taxpayer_id, year_id]).fetchone()
 
             income_created = False
-            if "wages" in data and returns:
-                item = IncomeItem(
-                    id=str(uuid.uuid4())[:8], return_id=returns[0], type="wages",
-                    source_doc_id=doc.id, amount=data["wages"],
-                    description="Wages from " + str(data.get("employer", "employer")),
-                )
-                store.save_income_item(item)
-                income_created = True
-
-            if "interest" in data and returns:
-                item = IncomeItem(
-                    id=str(uuid.uuid4())[:8], return_id=returns[0], type="interest",
-                    source_doc_id=doc.id, amount=data["interest"],
-                    description="Interest from " + str(data.get("payer", "payer")),
-                )
-                store.save_income_item(item)
-                income_created = True
-
-            if "total_dividends" in data and returns:
-                item = IncomeItem(
-                    id=str(uuid.uuid4())[:8], return_id=returns[0], type="dividends",
-                    source_doc_id=doc.id, amount=data["total_dividends"],
-                    description="Dividends from payer",
-                )
-                store.save_income_item(item)
-                income_created = True
-
-            if "dividends" in data and returns:
-                item = IncomeItem(
-                    id=str(uuid.uuid4())[:8], return_id=returns[0], type="dividends",
-                    source_doc_id=doc.id, amount=data["dividends"],
-                    description="Dividends from " + str(data.get("payer", "payer")),
-                )
-                store.save_income_item(item)
-                income_created = True
+            if returns:
+                from .ingest import items_from_document
+                for item in items_from_document(data, returns[0], doc.id):
+                    store.save_income_item(item)
+                    income_created = True
 
             results.append({
                 "file": fp,

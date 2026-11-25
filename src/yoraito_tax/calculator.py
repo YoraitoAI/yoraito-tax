@@ -236,8 +236,9 @@ def calculate_full_return(
     year_data(tax_year)                  # refuse an unsupported year before calculating anything
     calculations = []
 
-    # Total income
-    total_income = sum(item.get("amount", 0) for item in income_items)
+    # Total income: every item except payments (withholding and estimated tax are 1040 lines 25 and 26, not income)
+    from .ingest import is_payment
+    total_income = sum(item.get("amount", 0) for item in income_items if not is_payment(item))
     calculations.append({"line": "9", "description": "Total income", "amount": total_income})
 
     # Above-the-line deductions (Schedule 1)
@@ -360,8 +361,8 @@ def calculate_full_return(
     total_tax = max(0, total_tax_before_credits - total_credits)
     calculations.append({"line": "24", "description": "Tax after credits", "amount": total_tax})
 
-    # Payments
-    total_payments = sum(item.get("amount", 0) for item in income_items if item.get("type") == "withholding")
+    # Payments: federal tax withheld and estimated tax payments
+    total_payments = sum(item.get("amount", 0) for item in income_items if is_payment(item))
     calculations.append({"line": "33", "description": "Total payments", "amount": total_payments})
 
     # Refund or owed

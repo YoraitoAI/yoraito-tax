@@ -76,22 +76,8 @@ def tax_ingest_document(file_path: str, taxpayer_id: str, year: int) -> str:
     returns = store.conn.execute("SELECT id FROM tax_returns WHERE taxpayer_id = ? AND tax_year_id = ?",
                                  [taxpayer_id, year_id]).fetchone()
     if returns:
-        rid = returns[0]
-        from yoraito_tax.models import IncomeItem
-        if "wages" in data:
-            item = IncomeItem(id=str(uuid.uuid4())[:8], return_id=rid, type="wages",
-                              source_doc_id=doc.id, amount=data["wages"],
-                              description=f"Wages from {data.get('employer', 'employer')}")
-            store.save_income_item(item)
-        if "interest" in data:
-            item = IncomeItem(id=str(uuid.uuid4())[:8], return_id=rid, type="interest",
-                              source_doc_id=doc.id, amount=data["interest"],
-                              description=f"Interest from {data.get('payer', 'payer')}")
-            store.save_income_item(item)
-        if "total_dividends" in data:
-            item = IncomeItem(id=str(uuid.uuid4())[:8], return_id=rid, type="dividends",
-                              source_doc_id=doc.id, amount=data["total_dividends"],
-                              description="Dividends")
+        from yoraito_tax.ingest import items_from_document
+        for item in items_from_document(data, returns[0], doc.id):
             store.save_income_item(item)
 
     store.close()
