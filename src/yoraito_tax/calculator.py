@@ -134,17 +134,50 @@ def calculate_standard_deduction(filing_status: str, age_65_plus: bool = False, 
     return float(base + per_item * items)
 
 
-def calculate_self_employment_tax(net_profit: float) -> tuple[float, float]:
+def schedule_se(net_profit: float, tax_year: int = DEFAULT_TAX_YEAR, social_security_wages: float = 0.0) -> dict:
+    """Schedule SE: net earnings are 92.35% of the profit; none under $400. Social Security tax (12.4%) applies only up
+    to the year's wage base less the W-2 Social Security wages already taxed; Medicare tax (2.9%) to all of it. Half
+    the tax is an adjustment to income (Schedule 1 line 15)."""
+    data = year_data(tax_year)
+    earnings = Decimal(str(max(net_profit, 0))) * Decimal(data["se_net_earnings_factor"])
+    if earnings < data["se_minimum_net_earnings"]:
+        return {"net_earnings": 0.0, "social_security": 0.0, "medicare": 0.0, "tax": 0.0, "deduction": 0.0}
+    room = max(Decimal("0"), Decimal(data["social_security_wage_base"]) - Decimal(str(max(social_security_wages, 0))))
+    social_security = min(earnings, room) * Decimal(data["se_social_security_rate"])
+    medicare = earnings * Decimal(data["se_medicare_rate"])
+    tax = social_security + medicare
+    return {"net_earnings": float(earnings), "social_security": float(social_security), "medicare": float(medicare),
+            "tax": float(tax), "deduction": float(tax / 2)}
+
+
+def calculate_self_employment_tax(net_profit: float, tax_year: int = DEFAULT_TAX_YEAR,
+                                  social_security_wages: float = 0.0) -> tuple[float, float]:
     """Calculate self-employment tax (Schedule SE).
 
     Returns: (se_tax, se_deduction) where se_deduction is the deductible portion.
     """
-    profit = Decimal(str(net_profit))
-    # SE tax = 15.3% of 92.35% of net profit
-    se_base = profit * Decimal("0.9235")
-    se_tax = se_base * Decimal("0.153")
-    se_deduction = se_tax / 2  # half of SE tax is deductible
-    return float(se_tax), float(se_deduction)
+    se = schedule_se(net_profit, tax_year, social_security_wages)
+    return se["tax"], se["deduction"]
+
+
+def additional_medicare_tax(medicare_wages: float, se_net_earnings: float, filing_status: str,
+                            tax_year: int = DEFAULT_TAX_YEAR) -> float:
+    """Form 8959: 0.9% of Medicare wages over the threshold ($250,000 joint, $125,000 separate, $200,000 other), plus
+    0.9% of self-employment earnings over what is left of the threshold after wages."""
+    data = year_data(tax_year)
+    threshold = by_status(data["additional_medicare_threshold"], filing_status)
+    on_wages = max(0.0, medicare_wages - threshold)
+    on_se = max(0.0, max(se_net_earnings, 0.0) - max(0.0, threshold - medicare_wages))
+    return round((on_wages + on_se) * float(data["additional_medicare_rate"]), 2)
+
+
+def net_investment_income_tax(net_investment_income: float, magi: float, filing_status: str,
+                              tax_year: int = DEFAULT_TAX_YEAR) -> float:
+    """Form 8960: 3.8% of the smaller of net investment income and modified AGI over the threshold ($250,000 joint
+    or surviving spouse, $125,000 separate, $200,000 other)."""
+    data = year_data(tax_year)
+    threshold = by_status(data["niit_threshold"], filing_status)
+    return round(max(0.0, min(net_investment_income, magi - threshold)) * float(data["niit_rate"]), 2)
 
 
 def qualified_dividends_capital_gain_tax(taxable_income: float, qualified_dividends: float, net_capital_gain: float,
@@ -331,7 +364,7 @@ def calculate_full_return(
     from .ingest import is_payment
     # Qualified dividends are part of ordinary dividends (1099-DIV box 1b of box 1a) and capital gain distributions go
     # through Schedule D, so neither is added to income on its own.
-    not_income = ("qualified_dividends", "capital_gain_distributions")
+    not_income = ("qualified_dividends", "capital_gain_distributions", "social_security_wages", "medicare_wages")
     total_income = sum(item.get("amount", 0) for item in income_items
                        if not is_payment(item) and item.get("type") not in not_income)
     qualified_dividends = sum(item.get("amount", 0) for item in income_items if item.get("type") == "qualified_dividends")
@@ -350,16 +383,22 @@ def calculate_full_return(
     )
     adjustments = atl["total_above_the_line"]
 
-    # Self-employment income (adds to total income and adjustments)
-    se_income = 0.0
-    se_tax = 0.0
-    se_deduction = 0.0
+    # Self-employment income: Schedule C plus 1099-NEC items (already in total income). One Schedule SE on all of it;
+    # half the SE tax is an adjustment however the income came in.
+    schedule_c_profit = 0.0
     if se_gross_receipts > 0:
         se_result = calculate_schedule_c(gross_receipts=se_gross_receipts, other_expenses=se_expenses)
-        se_income = se_result["net_profit"]
-        total_income += se_income
-        se_tax, se_deduction = calculate_self_employment_tax(se_income)
-        adjustments += se_deduction
+        schedule_c_profit = se_result["net_profit"]
+        total_income += schedule_c_profit
+    se_income = schedule_c_profit + sum(item.get("amount", 0) for item in income_items if item.get("type") == "self_employment")
+    wages_total = sum(item.get("amount", 0) for item in income_items if item.get("type") == "wages")
+    # W-2 boxes 3 and 5 when the documents give them; otherwise box 1 wages stand in for both.
+    social_security_wages = sum(item.get("amount", 0) for item in income_items if item.get("type") == "social_security_wages") \
+        or wages_total
+    medicare_wages = sum(item.get("amount", 0) for item in income_items if item.get("type") == "medicare_wages") or wages_total
+    schedule_se_result = schedule_se(se_income, tax_year, social_security_wages)
+    se_tax, se_deduction = schedule_se_result["tax"], schedule_se_result["deduction"]
+    adjustments += se_deduction
 
     # Capital gains
     # Schedule D: the net gain, or the loss up to $3,000 ($1,500 MFS); the rest carries over to next year.
@@ -367,10 +406,12 @@ def calculate_full_return(
     total_income += cap_gains["schedule_d_line"]
 
     # Rental income
+    rental_net = 0.0
     if rental_income > 0 or rental_expenses > 0:
         from .self_employment import calculate_rental_income
         rental_result = calculate_rental_income(rents_received=rental_income, other=rental_expenses)
         total_income += rental_result["net_income"]
+        rental_net = rental_result["net_income"]
 
     # Recalculate AGI with all adjustments
     agi = total_income - adjustments
@@ -412,34 +453,18 @@ def calculate_full_return(
         federal_tax = capital_gain_worksheet["tax"]
     calculations.append({"line": "16", "description": "Federal income tax", "amount": federal_tax})
 
-    # Self-employment tax (from Schedule C or income items)
-    if se_gross_receipts == 0:
-        for item in income_items:
-            if item.get("type") == "self_employment":
-                se_income = item.get("amount", 0)
-                se_tax, se_deduction = calculate_self_employment_tax(se_income)
-                if se_tax > 0:
-                    calculations.append({"line": "23", "description": "Self-employment tax", "amount": se_tax})
-    else:
-        if se_tax > 0:
-            calculations.append({"line": "23", "description": "Self-employment tax", "amount": se_tax})
-
-    # Additional Medicare Tax (simplified)
-    additional_medicare = 0
-    medicare_threshold = 250000 if filing_status == "married_filing_jointly" else 200000
-    if total_income > medicare_threshold:
-        additional_medicare = (total_income - medicare_threshold) * 0.009
+    # Schedule 2: self-employment tax (line 4), Additional Medicare Tax (Form 8959, line 11), NIIT (Form 8960, line 12)
+    if se_tax > 0:
+        calculations.append({"line": "23", "description": "Self-employment tax", "amount": se_tax})
+    additional_medicare = additional_medicare_tax(medicare_wages, schedule_se_result["net_earnings"], filing_status, tax_year)
     if additional_medicare > 0:
-        calculations.append({"line": "24", "description": "Additional Medicare Tax", "amount": additional_medicare})
-
-    # NIIT (simplified)
-    niit = 0
-    niit_threshold = 250000 if filing_status == "married_filing_jointly" else 200000
-    investment_income = sum(item.get("amount", 0) for item in income_items if item.get("type") in ("interest", "dividends", "capital_gains"))
-    if total_income > niit_threshold and investment_income > 0:
-        niit = min(investment_income, total_income - niit_threshold) * 0.038
+        calculations.append({"line": "23", "description": "Additional Medicare Tax (Form 8959)", "amount": additional_medicare})
+    # Net investment income: interest, dividends, Schedule D gain (or allowed loss) and net rental income.
+    net_investment_income = max(0.0, sum(item.get("amount", 0) for item in income_items if item.get("type") in ("interest", "dividends", "capital_gains"))
+                                + cap_gains["schedule_d_line"] + rental_net)
+    niit = net_investment_income_tax(net_investment_income, agi, filing_status, tax_year)
     if niit > 0:
-        calculations.append({"line": "24", "description": "Net Investment Income Tax", "amount": niit})
+        calculations.append({"line": "23", "description": "Net investment income tax (Form 8960)", "amount": niit})
 
     # Total tax before credits
     total_tax_before_credits = federal_tax + se_tax + additional_medicare + niit
@@ -531,4 +556,6 @@ def calculate_full_return(
         "capital_gain_tax_worksheet": capital_gain_worksheet,
         "qualified_dividends": qualified_dividends,
         "self_employment": {"net_profit": se_income, "se_tax": se_tax} if se_gross_receipts > 0 else None,
+        "schedule_se": schedule_se_result if se_income else None,
+        "medicare_wages": medicare_wages, "net_investment_income": net_investment_income,
     }

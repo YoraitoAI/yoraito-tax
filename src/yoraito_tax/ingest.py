@@ -48,6 +48,9 @@ def items_from_document(data: dict, return_id: str, doc_id: str) -> list[IncomeI
 
     payer = data.get("employer") or data.get("payer") or "payer"
     add("wages", data.get("wages"), f"Wages from {payer}")
+    # W-2 boxes 3 and 5: not income, but the Social Security wage base and the Medicare wages for Forms SE and 8959
+    add("social_security_wages", data.get("ss_wages"), f"Social Security wages from {payer} (W-2 box 3)")
+    add("medicare_wages", data.get("medicare_wages"), f"Medicare wages from {payer} (W-2 box 5)")
     add("interest", data.get("interest"), f"Interest from {payer}")
     # 1099-DIV box 1a; some extractions call it "dividends". One of them, never both.
     add("dividends", data.get("total_dividends", data.get("dividends")), f"Dividends from {payer}")

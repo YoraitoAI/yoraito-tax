@@ -120,7 +120,7 @@ CASES = [
         "16 tax": 62035,                      # worksheet: 57,231 + 35% x 13,725
         # + Additional Medicare 0.9% x 60,000 = 540 + NIIT 3.8% x min(20,000, 80,000) = 760
         "24 total tax": 63335, "37 owed": 63335},
-        wrong={"24 total tax": "A9 Medicare tax on total income", "37 owed": "A9"}),
+        wrong={}),
     Case("SALT over $10,000 deductible under the 2025 cap", 2025, "single", wages=100000, salt=15000,
          mortgage_interest=12000, expected={
         "9 total income": 100000, "11 AGI": 100000,
