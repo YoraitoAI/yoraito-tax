@@ -11,7 +11,7 @@ from .models import Taxpayer, FilingStatus, TaxReturn, ReturnStatus, TaxYear
 from .storage import TaxStore
 from .calculator import calculate_full_return
 from .parser import parse_pdf, parse_csv, detect_document_type
-from .workpapers import build_checklist, match_documents, detect_wrong_year_documents, detect_duplicate_documents, auto_build_leadsheet, save_leadsheet, save_workpapers, get_workpapers, get_leadsheet
+from .workpapers import build_checklist, match_documents_to_checklist, detect_wrong_year_documents, detect_duplicate_documents, auto_build_leadsheet, save_leadsheet, save_workpapers, get_workpapers, get_leadsheet
 from .intake import read_prior_year_return, build_intake_checklist, get_intake_questions
 from .batch_ingest import ingest_batch, ingest_from_directory
 from .efile import prepare_efile_package, validate_efile_eligibility, generate_efile_xml
@@ -53,6 +53,12 @@ def main(argv=None):
     ing.add_argument("--year", type=int, required=True)
     ing.add_argument("--accept-proposals", action="store_true",
                      help="Use the values a model or a table proposed (shown with their quotes) after checking them")
+
+    # review
+    rv = sub.add_parser("review", help="Review a document: accept proposals, correct values, mark it reviewed")
+    rv.add_argument("doc_id")
+    rv.add_argument("--accept", nargs="*", default=None, help="Proposed fields to use (the flag alone: all of them)")
+    rv.add_argument("--set", nargs="*", default=[], metavar="FIELD=VALUE", help="Corrected values")
 
     # calculate
     calc = sub.add_parser("calculate", help="Calculate tax return")
@@ -181,48 +187,42 @@ def main(argv=None):
 
     elif args.cmd == "ingest":
         store = TaxStore()
-        # Find taxpayer and tax year
-        taxpayer = store.conn.execute("SELECT * FROM taxpayers WHERE id = ?", [args.taxpayer_id]).fetchone()
-        if not taxpayer:
+        if not store.conn.execute("SELECT 1 FROM taxpayers WHERE id = ?", [args.taxpayer_id]).fetchone():
             print("Taxpayer not found.")
             store.close()
             return
-        tp = dict(zip([d[0] for d in store.conn.description], taxpayer))
-        doc_type, data = parse_pdf(args.file, names=[f"{tp.get('first_name', '')} {tp.get('last_name', '')}".strip(),
-                                                     tp.get("last_name", "")])
-        years = store.conn.execute("SELECT id FROM tax_years WHERE year = ?", [args.year]).fetchone()
-        if not years:
-            year_id = gen_id()
-            store.conn.execute("INSERT INTO tax_years (id, year, status, created_at) VALUES (?, ?, ?, ?)",
-                               [year_id, args.year, "draft", datetime.now().isoformat()])
-        else:
-            year_id = years[0]
-
-        from .models import Document, DocumentType
-        doc = Document(
-            id=gen_id(), taxpayer_id=args.taxpayer_id, tax_year_id=year_id,
-            type=DocumentType(data.get("_document_type", "other")), file_path=args.file,
-            extracted_data=data, uploaded_at=datetime.now().isoformat(),
-        )
-        store.save_document(doc)
-
-        # Create income items from extracted data
-        returns = store.conn.execute("SELECT id FROM tax_returns WHERE taxpayer_id = ? AND tax_year_id = ?",
-                                     [args.taxpayer_id, year_id]).fetchone()
-        if returns:
-            from .ingest import items_from_document
-            for item in items_from_document(data, returns[0], doc.id, accept_proposals=args.accept_proposals):
-                store.save_income_item(item)
-            from .ingest import deductions_from_document
-            for deduction in deductions_from_document(data, returns[0], doc.id):
-                store.save_deduction(deduction)
-
+        from .returns import ingest_document
+        done = ingest_document(store, args.file, args.taxpayer_id, args.year, accept_proposals=args.accept_proposals)
         store.close()
-        print(f"Ingested document: {doc.type.value} (id: {doc.id})")
-        for field, p in (data.get("_proposed") or {}).items():
-            state = "used" if args.accept_proposals else "not used: check it, then ingest with --accept-proposals"
+        print(f"Ingested document: {done['type']} (id: {done['doc_id']}, to review)")
+        for field, found in done["values"].items():
+            print(f"  {field} = {found['value']} (page {found['page']}: \"{found['quote']}\")")
+        for field, p in done["proposed"].items():
+            state = "used" if args.accept_proposals else f"not used: yoraito-tax review {done['doc_id']} --accept {field}"
             print(f"  Proposed {field} = {p['value']} ({p['method']}: \"{p['quote']}\") - {state}")
-        print(f"Extracted data: {json.dumps(data, indent=2)[:500]}")
+        if not done["return_id"]:
+            print("  No return for this taxpayer and year yet: create it, then ingest the document again.")
+
+    elif args.cmd == "review":
+        store = TaxStore()
+        from .returns import review_document
+        corrections = {}
+        for pair in args.set:
+            field, _, value = pair.partition("=")
+            try:
+                corrections[field] = float(value.replace(",", ""))
+            except ValueError:
+                corrections[field] = value
+        accept = True if args.accept == [] else (args.accept or False)
+        try:
+            done = review_document(store, args.doc_id, accept, corrections)
+        except ValueError as error:
+            print(error)
+            store.close()
+            return
+        store.close()
+        print(f"Reviewed document {done['doc_id']} ({done['type']}): {len(done['items'])} income and payment entries, "
+              f"{len(done['deductions'])} deductions")
 
     elif args.cmd == "calculate":
         store = TaxStore()
@@ -238,19 +238,10 @@ def main(argv=None):
         tp_cols = [d[0] for d in store.conn.description]
         tp_data = dict(zip(tp_cols, taxpayer))
 
-        income_items = store.get_income_items(args.return_id)
-        deductions = store.get_deductions(args.return_id)
-        credits = store.get_credits(args.return_id)
-
-        result = calculate_full_return(
-            filing_status=ret_data["filing_status"],
-            income_items=income_items,
-            deductions_list=deductions,
-            credits_list=credits,
-            use_standard=True,
-            state=args.state,
-            tax_year=store.return_year(args.return_id) or 2025,
-        )
+        from .returns import calculate_stored_return
+        result = calculate_stored_return(store, args.return_id, args.state)
+        if result["unreviewed_documents"]:
+            print("Documents still to review: " + ", ".join(d["doc_id"] for d in result["unreviewed_documents"]))
 
         # Save calculations
         for calc in result["calculations"]:
@@ -371,16 +362,8 @@ def main(argv=None):
         store.save_bulk_batch(batch_id, args.name, len(args.files))
         for i, f in enumerate(args.files):
             tp_id = args.taxpayer_ids[i] if i < len(args.taxpayer_ids) else args.taxpayer_ids[0]
-            # Ingest document
-            from .parser import parse_pdf
-            doc_type, data = parse_pdf(f)
-            years = store.conn.execute("SELECT id FROM tax_years WHERE year = ?", [args.year]).fetchone()
-            if not years:
-                year_id = str(uuid.uuid4())[:8]
-                store.conn.execute("INSERT INTO tax_years (id, year, status, created_at) VALUES (?, ?, ?, ?)",
-                                   [year_id, args.year, "draft", datetime.now().isoformat()])
-            else:
-                year_id = years[0]
+            from .returns import _year_id, ingest_document
+            year_id = _year_id(store, args.year)
             returns = store.conn.execute("SELECT id FROM tax_returns WHERE taxpayer_id = ? AND tax_year_id = ?",
                                          [tp_id, year_id]).fetchone()
             if not returns:
@@ -394,12 +377,8 @@ def main(argv=None):
             taxpayer = store.conn.execute("SELECT first_name, last_name FROM taxpayers WHERE id = ?", [tp_id]).fetchone()
             tp_name = f"{taxpayer[0]} {taxpayer[1]}" if taxpayer else tp_id
             store.add_bulk_item(item_id, batch_id, return_id, tp_name)
-            # Ingest document data
-            if "wages" in data:
-                from .models import IncomeItem
-                item = IncomeItem(id=str(uuid.uuid4())[:8], return_id=return_id, type="wages",
-                                  amount=data["wages"], description=f"Wages from {data.get('employer', 'employer')}")
-                store.save_income_item(item)
+            # The same ingest as every other path: income, payments and deductions, each linked to the document
+            ingest_document(store, f, tp_id, args.year)
             store.update_bulk_item(item_id, "ingested")
         store.close()
         print(f"Created bulk batch: {args.name} (id: {batch_id})")
@@ -450,7 +429,7 @@ def main(argv=None):
                 except Exception:
                     pass
         checklist = build_checklist(args.return_id, income_items, docs)
-        checklist = match_documents(checklist, docs)
+        checklist = match_documents_to_checklist(checklist, docs)
         wrong_year = detect_wrong_year_documents(checklist, docs, 2025)
         duplicates = detect_duplicate_documents(docs)
         save_workpapers(store, args.return_id, checklist)

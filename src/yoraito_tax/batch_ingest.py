@@ -30,52 +30,15 @@ def ingest_batch(file_paths: list[str], taxpayer_id: str, year: int) -> list[dic
         store.conn.execute("INSERT INTO tax_years (id, year, status, created_at) VALUES (?, ?, ?, ?)",
                            [year_id, year, "draft", datetime.now().isoformat()])
 
+    from .returns import ingest_document
     for fp in file_paths:
         try:
-            doc_type, data = parse_pdf(fp)
-            doc = Document(
-                id=str(uuid.uuid4())[:8],
-                taxpayer_id=taxpayer_id,
-                tax_year_id=year_id,
-                type=doc_type,
-                file_path=fp,
-                extracted_data=data,
-                uploaded_at=datetime.now().isoformat(),
-            )
-            store.save_document(doc)
-
-            # Create income items from extracted data
-            returns = store.conn.execute(
-                "SELECT id FROM tax_returns WHERE taxpayer_id = ? AND tax_year_id = ?",
-                [taxpayer_id, year_id]).fetchone()
-
-            income_created = False
-            if returns:
-                from .ingest import items_from_document
-                for item in items_from_document(data, returns[0], doc.id):
-                    store.save_income_item(item)
-                    income_created = True
-                from .ingest import deductions_from_document
-                for deduction in deductions_from_document(data, returns[0], doc.id):
-                    store.save_deduction(deduction)
-
-            results.append({
-                "file": fp,
-                "doc_id": doc.id,
-                "type": doc_type.value if hasattr(doc_type, 'value') else str(doc_type),
-                "extracted": data,
-                "income_created": income_created,
-                "error": None,
-            })
+            done = ingest_document(store, fp, taxpayer_id, year, parse=lambda path, names=None: parse_pdf(path))
+            results.append({"file": fp, "doc_id": done["doc_id"], "type": done["type"], "extracted": done["values"],
+                             "proposed": done["proposed"], "income_created": bool(done["items"]), "error": None})
         except Exception as e:
-            results.append({
-                "file": fp,
-                "doc_id": None,
-                "type": None,
-                "extracted": {},
-                "income_created": False,
-                "error": str(e),
-            })
+            results.append({"file": fp, "doc_id": None, "type": None, "extracted": {}, "income_created": False,
+                            "error": str(e)})
 
     store.close()
     return results

@@ -90,10 +90,12 @@ def items_from_document(data: dict, return_id: str, doc_id: str, accept_proposal
 
 def deductions_from_document(data: dict, return_id: str, doc_id: str) -> list:
     """The deductions and credit inputs a document gives: Form 1098 (mortgage interest, points), 1098-E (student loan
-    interest) and 1098-T (tuition paid, scholarships), each linked to the document."""
+    interest), 1098-T (tuition paid, scholarships) and W-2 box 17 (state income tax, for Schedule A line 5a), each
+    linked to the document."""
     from .models import Deduction
     out = []
     for field, kind, schedule in (("mortgage_interest", "mortgage_interest", "A"), ("points", "mortgage_points", "A"),
+                                  ("state_withheld", "state_local_income_tax", "A"),          # W-2 box 17
                                   ("student_loan_interest", "student_loan_interest", "1"),
                                   ("tuition_payments", "qualified_tuition", "8863"),
                                   ("scholarships", "scholarships", "8863")):

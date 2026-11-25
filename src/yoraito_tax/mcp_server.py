@@ -57,70 +57,44 @@ def tax_create_return(taxpayer_id: str, year: int, filing_status: str = "") -> s
 
 @mcp.tool()
 def tax_ingest_document(file_path: str, taxpayer_id: str, year: int, accept_proposals: bool = False) -> str:
-    """Upload and parse a tax document (W-2, 1099, etc.) from a PDF or file path. Values found under the IRS box
-    labels are used; values a model or a table proposed are returned under "proposed" with their quotes and are used
-    only when accept_proposals is true (after a person has checked them)."""
+    """Upload and parse a tax document (W-2, 1099, 1098, SSA-1099, K-1) from a file path. Values found under the IRS
+    box labels are used, each with its quote; values a model or a table proposed are returned under "proposed" and
+    are used only when accept_proposals is true or after tax_review_document. The document starts "to review"."""
     store = TaxStore()
-    taxpayer = store.conn.execute("SELECT first_name, last_name FROM taxpayers WHERE id = ?", [taxpayer_id]).fetchone()
-    names = [f"{taxpayer[0]} {taxpayer[1]}", taxpayer[1]] if taxpayer else None
-    doc_type, data = parse_pdf(file_path, names=names)
-    years = store.conn.execute("SELECT id FROM tax_years WHERE year = ?", [year]).fetchone()
-    if years:
-        year_id = years[0]
-    else:
-        year_id = str(uuid.uuid4())[:8]
-        store.conn.execute("INSERT INTO tax_years (id, year, status, created_at) VALUES (?, ?, ?, ?)",
-                           [year_id, year, "draft", __import__("datetime").datetime.now().isoformat()])
-    from yoraito_tax.models import Document
-    doc = Document(id=str(uuid.uuid4())[:8], taxpayer_id=taxpayer_id, tax_year_id=year_id,
-                   type=doc_type, file_path=file_path, extracted_data=data)
-    store.save_document(doc)
-
-    # Create income items from extracted data
-    returns = store.conn.execute("SELECT id FROM tax_returns WHERE taxpayer_id = ? AND tax_year_id = ?",
-                                 [taxpayer_id, year_id]).fetchone()
-    if returns:
-        from yoraito_tax.ingest import items_from_document
-        for item in items_from_document(data, returns[0], doc.id, accept_proposals=accept_proposals):
-            store.save_income_item(item)
-        from yoraito_tax.ingest import deductions_from_document
-        for deduction in deductions_from_document(data, returns[0], doc.id):
-            store.save_deduction(deduction)
-
+    from yoraito_tax.returns import ingest_document
+    done = ingest_document(store, file_path, taxpayer_id, year, accept_proposals=accept_proposals)
     store.close()
-    return json.dumps({"doc_id": doc.id, "type": doc.type.value, "extracted": data,
-                       "proposed": data.get("_proposed", {}), "proposals_used": bool(accept_proposals)}, indent=2)
+    return json.dumps({**done, "proposals_used": bool(accept_proposals)}, indent=2, default=str)
+
+
+@mcp.tool()
+def tax_review_document(doc_id: str, accept: list[str] | None = None, corrections: dict | None = None) -> str:
+    """Review a document after a person has checked it: accept proposed values (field names) and correct values
+    ({field: value}). Its income, payments and deductions are rebuilt and it is marked reviewed."""
+    store = TaxStore()
+    from yoraito_tax.returns import review_document
+    try:
+        done = review_document(store, doc_id, accept or False, corrections or {})
+    except ValueError as error:
+        store.close()
+        return json.dumps({"error": str(error)})
+    store.close()
+    return json.dumps(done, indent=2, default=str)
 
 
 @mcp.tool()
 def tax_calculate(return_id: str, state: str = "") -> str:
-    """Calculate tax liability for a return. Optionally include state tax."""
+    """Calculate tax liability for a return (the same calculation as the CLI and web app: documents' deductions
+    included, Schedule A when larger). Optionally include state tax. Lists documents still to review."""
     store = TaxStore()
-    ret = store.conn.execute("SELECT * FROM tax_returns WHERE id = ?", [return_id]).fetchone()
-    if not ret:
-        store.close()
-        return json.dumps({"error": "Return not found"})
-    ret_cols = [d[0] for d in store.conn.description]
-    ret_data = dict(zip(ret_cols, ret))
-    income_items = store.get_income_items(return_id)
-    deductions = store.get_deductions(return_id)
-    credits = store.get_credits(return_id)
-    tax_year = store.return_year(return_id) or 2025
-    store.close()
-
+    from yoraito_tax.returns import calculate_stored_return
     try:
-        result = calculate_full_return(
-            filing_status=ret_data["filing_status"],
-            income_items=income_items,
-            deductions_list=deductions,
-            credits_list=credits,
-            use_standard=True,
-            state=state,
-            tax_year=tax_year,
-        )
+        result = calculate_stored_return(store, return_id, state)
     except ValueError as error:
+        store.close()
         return json.dumps({"error": str(error)})
-    return json.dumps(result, indent=2)
+    store.close()
+    return json.dumps(result, indent=2, default=str)
 
 
 @mcp.tool()

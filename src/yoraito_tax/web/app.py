@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 
-from fastapi import FastAPI, Form, HTTPException, UploadFile, File
+from fastapi import Body, FastAPI, Form, HTTPException, UploadFile, File
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from yoraito_tax.storage import TaxStore
@@ -74,33 +74,49 @@ def create_return(taxpayer_id: str = Form(...), year: int = Form(...), filing_st
 
 
 @app.post("/api/ingest")
-def ingest_document(file: UploadFile = File(...), taxpayer_id: str = Form(...), year: int = Form(...)):
+def ingest_document(file: UploadFile = File(...), taxpayer_id: str = Form(...), year: int = Form(...),
+                    accept_proposals: bool = Form(False)):
+    import tempfile
     import uuid
-    from datetime import datetime
+    folder = Path(tempfile.mkdtemp(prefix="yoraito-tax-"))
+    suffix = Path(file.filename or "").suffix.lower()
+    path = folder / f"{uuid.uuid4().hex}{suffix if suffix in ('.pdf', '.csv') else '.pdf'}"
+    path.write_bytes(file.file.read())
+    from yoraito_tax.returns import ingest_document as ingest
     store = TaxStore()
-    doc_type, data = parse_pdf(file.filename or "doc.pdf")
-    # For now, just read the file content
-    content = file.file.read()
-    tmp_path = Path("/tmp") / (file.filename or "doc.pdf")
-    tmp_path.write_bytes(content)
-    doc_type, data = parse_pdf(str(tmp_path))
+    try:
+        done = ingest(store, str(path), taxpayer_id, year, accept_proposals=accept_proposals)
+    finally:
+        store.close()
+    return JSONResponse(content={**done, "extracted": done["values"]})
 
-    years = store.conn.execute("SELECT id FROM tax_years WHERE year = ?", [year]).fetchone()
-    if years:
-        year_id = years[0]
-    else:
-        year_id = str(uuid.uuid4())[:8]
-        store.conn.execute("INSERT INTO tax_years (id, year, status, created_at) VALUES (?, ?, ?, ?)",
-                           [year_id, year, "draft", datetime.now().isoformat()])
 
-    from yoraito_tax.models import Document, DocumentType
-    doc = Document(id=str(uuid.uuid4())[:8], taxpayer_id=taxpayer_id, tax_year_id=year_id,
-                   type=DocumentType(data.get("_document_type", "other")), file_path=str(tmp_path),
-                   extracted_data=data, uploaded_at=datetime.now().isoformat())
-    store.save_document(doc)
+@app.get("/api/documents/{doc_id}")
+def get_document(doc_id: str):
+    """A document with each value, its quote and page, the proposals and the review status, for the review screen."""
+    store = TaxStore()
+    doc = store.get_document(doc_id)
     store.close()
-    return JSONResponse(content={"doc_id": doc.id, "type": doc.type.value, "extracted": data})
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    data = doc.get("extracted_data") or {}
+    return JSONResponse(content={"doc_id": doc_id, "type": doc["type"], "review_status": doc.get("review_status"),
+                                 "values": data.get("_sources", {}), "proposed": data.get("_proposed", {}),
+                                 "corrections": data.get("_corrections", {})})
 
+
+@app.post("/api/documents/{doc_id}/review")
+def review_document_endpoint(doc_id: str, payload: dict = Body(default={})):
+    """The review step: {"accept": [field, ...] or true, "corrections": {field: value}}."""
+    from yoraito_tax.returns import review_document
+    store = TaxStore()
+    try:
+        done = review_document(store, doc_id, payload.get("accept") or False, payload.get("corrections") or {})
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    finally:
+        store.close()
+    return JSONResponse(content=done)
 
 
 @app.post("/api/ingest/batch")
@@ -125,32 +141,15 @@ def ingest_directory_endpoint(directory: str = Form(...), taxpayer_id: str = For
 
 @app.post("/api/calculate")
 def calculate(return_id: str = Form(...), state: str = Form("")):
+    from yoraito_tax.returns import calculate_stored_return
     store = TaxStore()
-    ret = store.conn.execute("SELECT * FROM tax_returns WHERE id = ?", [return_id]).fetchone()
-    if not ret:
-        store.close()
-        raise HTTPException(status_code=404, detail="Return not found")
-    ret_cols = [d[0] for d in store.conn.description]
-    ret_data = dict(zip(ret_cols, ret))
-    income_items = store.get_income_items(return_id)
-    deductions = store.get_deductions(return_id)
-    credits = store.get_credits(return_id)
-    tax_year = store.return_year(return_id) or 2025
-    store.close()
-
-    from yoraito_tax.calculator import calculate_full_return
     try:
-        result = calculate_full_return(
-            filing_status=ret_data["filing_status"],
-            income_items=income_items,
-            deductions_list=deductions,
-            credits_list=credits,
-            use_standard=True,
-            state=state,
-            tax_year=tax_year,
-        )
+        result = calculate_stored_return(store, return_id, state)
     except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from None
+        status = 404 if "not found" in str(error).lower() else 400
+        raise HTTPException(status_code=status, detail=str(error)) from None
+    finally:
+        store.close()
     return JSONResponse(content=result)
 
 

@@ -142,6 +142,44 @@ class TaxStore:
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        # The review step (returns.review_document): existing stores get the column with every document to review
+        self.conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS review_status VARCHAR DEFAULT 'to_review'")
+
+    def get_document(self, doc_id: str) -> dict | None:
+        row = self.conn.execute("SELECT * FROM documents WHERE id = ?", [doc_id]).fetchone()
+        if not row:
+            return None
+        doc = dict(zip([d[0] for d in self.conn.description], row))
+        if isinstance(doc.get("extracted_data"), str):
+            doc["extracted_data"] = __import__("json").loads(doc["extracted_data"])
+        return doc
+
+    def update_document_data(self, doc_id: str, data: dict):
+        self.conn.execute("UPDATE documents SET extracted_data = ? WHERE id = ?", [__import__("json").dumps(data), doc_id])
+
+    def set_document_review(self, doc_id: str, status: str):
+        self.conn.execute("UPDATE documents SET review_status = ? WHERE id = ?", [status, doc_id])
+
+    def delete_document_entries(self, doc_id: str):
+        """The income items and deductions a document gave, before they are rebuilt after review."""
+        self.conn.execute("DELETE FROM income_items WHERE source_doc_id = ?", [doc_id])
+        self.conn.execute("DELETE FROM deductions WHERE source_doc_id = ?", [doc_id])
+
+    def get_dependents(self, taxpayer_id: str) -> list[dict]:
+        rows = self.conn.execute("SELECT * FROM dependents WHERE taxpayer_id = ?", [taxpayer_id]).fetchall()
+        cols = [d[0] for d in self.conn.description]
+        return [dict(zip(cols, r)) for r in rows]
+
+    def save_dependent(self, dep):
+        self.conn.execute("""
+            INSERT INTO dependents (id, taxpayer_id, first_name, last_name, ssn_encrypted, relationship, date_of_birth,
+                                    months_lived, is_student, is_disabled)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET first_name = excluded.first_name, last_name = excluded.last_name,
+                relationship = excluded.relationship, date_of_birth = excluded.date_of_birth,
+                months_lived = excluded.months_lived, is_student = excluded.is_student, is_disabled = excluded.is_disabled
+        """, [dep.id, dep.taxpayer_id, dep.first_name, dep.last_name, dep.ssn_encrypted, dep.relationship,
+              dep.date_of_birth, dep.months_lived, dep.is_student, dep.is_disabled])
 
     def save_taxpayer(self, taxpayer):
         self.conn.execute("""

@@ -38,7 +38,6 @@ def official_1040(store, return_id: str, output_path: str, header: dict | None =
     come from the store; header adds or overrides details the store does not hold (spouse, digital assets answer,
     occupation, phone). Returns the path, the 1040 lines with their sources, and what is left to complete by hand.
     """
-    from .calculator import calculate_full_return
     from .forms import fill_1040, form_1040
 
     ret = _row(store, "SELECT * FROM tax_returns WHERE id = ?", [return_id])
@@ -47,10 +46,8 @@ def official_1040(store, return_id: str, output_path: str, header: dict | None =
     taxpayer = _row(store, "SELECT * FROM taxpayers WHERE id = ?", [ret["taxpayer_id"]]) or {}
     income_items = store.get_income_items(return_id)
     year = store.return_year(return_id) or 2025
-    result = calculate_full_return(filing_status=ret["filing_status"], income_items=income_items,
-                                   deductions_list=store.get_deductions(return_id),
-                                   credits_list=store.get_credits(return_id), use_standard=True, state=state,
-                                   tax_year=year)
+    from .returns import calculate_stored_return
+    result = calculate_stored_return(store, return_id, state)          # the same calculation as every surface
     doc_ids = sorted({i["source_doc_id"] for i in income_items if i.get("source_doc_id")})
     document_types = {}
     if doc_ids:
