@@ -79,17 +79,21 @@ DEPENDENT_FIELDS = {2025: [
 # Schedules 1, 2 and 3 (2025): the IRS file, the root of its field names, line -> field, and the header fields.
 # Attachment sequence: Schedules 1 (01), 1-A (1A), 2, 3 (02, 03), A (07), B (08), C (09), SE (17)
 SCHEDULE_ORDER = ["schedule_1", "schedule_1a", "schedule_2", "schedule_3", "schedule_a", "schedule_b", "schedule_c",
-                  "schedule_se"]
+                  "schedule_se", "schedule_8812", "form_8880", "form_8995"]     # ... SE (17), 8812 (47), 8880 (54), 8995 (55)
 SCHEDULE_FILES = {"schedule_1": {2025: "f1040s1_2025.pdf"}, "schedule_2": {2025: "f1040s2_2025.pdf"},
                   "schedule_3": {2025: "f1040s3_2025.pdf"}, "schedule_b": {2025: "f1040sb_2025.pdf"},
                   "schedule_c": {2025: "f1040sc_2025.pdf"}, "schedule_se": {2025: "f1040sse_2025.pdf"},
-                  "schedule_a": {2025: "f1040sa_2025.pdf"}, "schedule_1a": {2025: "f1040s1a_2025.pdf"}}
+                  "schedule_a": {2025: "f1040sa_2025.pdf"}, "schedule_1a": {2025: "f1040s1a_2025.pdf"},
+                  "schedule_8812": {2025: "f1040s8_2025.pdf"}, "form_8880": {2025: "f8880_2025.pdf"},
+                  "form_8995": {2025: "f8995_2025.pdf"}}
 SCHEDULE_ROOTS = {"schedule_1": "topmostSubform[0].", "schedule_2": "form1[0].", "schedule_3": "topmostSubform[0].",
                   "schedule_b": "topmostSubform[0].", "schedule_c": "topmostSubform[0].", "schedule_se": "topmostSubform[0].",
-                  "schedule_a": "form1[0].", "schedule_1a": "form1[0]."}
+                  "schedule_a": "form1[0].", "schedule_1a": "form1[0].", "schedule_8812": "topmostSubform[0].",
+                  "form_8880": "topmostSubform[0].", "form_8995": "topmostSubform[0]."}
 SCHEDULE_PREFIX = {"schedule_1": "Schedule1_", "schedule_2": "Schedule2_", "schedule_3": "Schedule3_",
                    "schedule_b": "ScheduleB_", "schedule_c": "ScheduleC_", "schedule_se": "ScheduleSE_",
-                   "schedule_a": "ScheduleA_", "schedule_1a": "Schedule1A_"}
+                   "schedule_a": "ScheduleA_", "schedule_1a": "Schedule1A_", "schedule_8812": "Schedule8812_",
+                   "form_8880": "Form8880_", "form_8995": "Form8995_"}
 SCHEDULE_FIELDS = {
     "schedule_1": {2025: {
         "name": _P1 + "f1_01[0]", "ssn": _P1 + "f1_02[0]",
@@ -161,6 +165,25 @@ SCHEDULE_FIELDS = {
                   "22a.ii": _P2 + "Table_Line22[0].Line22a[0].f2_02[0]", "22a.iii": _P2 + "Table_Line22[0].Line22a[0].f2_03[0]",
                   "22b.ii": _P2 + "Table_Line22[0].Line22b[0].f2_05[0]", "22b.iii": _P2 + "Table_Line22[0].Line22b[0].f2_06[0]"},
         "texts": {"22a.vin": _P2 + "Table_Line22[0].Line22a[0].VIN-1_Comb[0].f2_01[0]"},
+        "descriptions": {},
+    }},
+    "schedule_8812": {2025: {
+        "name": _P1 + "f1_1[0]", "ssn": _P1 + "f1_2[0]",
+        "lines": {"1": _P1 + "f1_3[0]", "2a": _P1 + "f1_4[0]", "2b": _P1 + "f1_5[0]", "2c": _P1 + "f1_6[0]", "2d": _P1 + "f1_7[0]", "3": _P1 + "f1_8[0]", "4": _P1 + "f1_9[0]", "5": _P1 + "f1_10[0]", "7": _P1 + "f1_12[0]", "8": _P1 + "f1_13[0]", "9": _P1 + "f1_14[0]", "10": _P1 + "f1_15[0]", "11": _P1 + "f1_16[0]", "12": _P1 + "f1_17[0]", "13": _P1 + "f1_18[0]", "14": _P1 + "f1_19[0]", "6": _P1 + "Line6ReadOrder[0].f1_11[0]", "16a": _P2 + "f2_2[0]", "16b": _P2 + "f2_4[0]", "17": _P2 + "f2_5[0]", "18a": _P2 + "f2_6[0]", "18b": _P2 + "f2_7[0]", "19": _P2 + "f2_8[0]", "20": _P2 + "f2_9[0]", "21": _P2 + "f2_10[0]", "22": _P2 + "f2_11[0]", "23": _P2 + "f2_12[0]", "24": _P2 + "f2_13[0]", "25": _P2 + "f2_14[0]", "26": _P2 + "f2_15[0]", "27": _P2 + "f2_16[0]"},
+        "texts": {"16b.count": _P2 + "f2_3[0]"},
+        "boxes": {"12": _P1 + "c1_1[0]", "19": _P2 + "c2_1[0]", "next": _P2 + "c2_2[0]"},   # /1 No, /2 Yes
+        "descriptions": {},
+    }},
+    "form_8880": {2025: {
+        "name": _P1 + "f1_1[0]", "ssn": _P1 + "f1_2[0]",
+        "lines": {"1.a": _P1 + "Table_Ln1-6[0].BodyRow1[0].f1_3[0]", "1.b": _P1 + "Table_Ln1-6[0].BodyRow1[0].f1_4[0]", "2.a": _P1 + "Table_Ln1-6[0].BodyRow2[0].f1_5[0]", "2.b": _P1 + "Table_Ln1-6[0].BodyRow2[0].f1_6[0]", "3.a": _P1 + "Table_Ln1-6[0].BodyRow3[0].f1_7[0]", "3.b": _P1 + "Table_Ln1-6[0].BodyRow3[0].f1_8[0]", "4.a": _P1 + "Table_Ln1-6[0].BodyRow4[0].f1_9[0]", "4.b": _P1 + "Table_Ln1-6[0].BodyRow4[0].f1_10[0]", "5.a": _P1 + "Table_Ln1-6[0].BodyRow5[0].f1_11[0]", "5.b": _P1 + "Table_Ln1-6[0].BodyRow5[0].f1_12[0]", "6.a": _P1 + "Table_Ln1-6[0].BodyRow6[0].f1_13[0]", "6.b": _P1 + "Table_Ln1-6[0].BodyRow6[0].f1_14[0]", "7": _P1 + "f1_15[0]", "8": _P1 + "f1_16[0]", "10": _P1 + "f1_18[0]", "11": _P1 + "f1_19[0]", "12": _P1 + "f1_20[0]"},
+        "texts": {"9.rate": _P1 + "f1_17[0]"},                               # the digits after "x 0."
+        "descriptions": {},
+    }},
+    "form_8995": {2025: {
+        "name": _P1 + "f1_01[0]", "ssn": _P1 + "f1_02[0]",
+        "lines": {"1i.c": _P1 + "Table[0].Row1i[0].f1_05[0]", "2": _P1 + "Line2_ReadOrder[0].f1_18[0]", "6": _P1 + "Line6_ReadOrder[0].f1_22[0]", "3": _P1 + "f1_19[0]", "4": _P1 + "f1_20[0]", "5": _P1 + "f1_21[0]", "7": _P1 + "f1_23[0]", "8": _P1 + "f1_24[0]", "9": _P1 + "f1_25[0]", "10": _P1 + "f1_26[0]", "11": _P1 + "f1_27[0]", "12": _P1 + "f1_28[0]", "13": _P1 + "f1_29[0]", "14": _P1 + "f1_30[0]", "15": _P1 + "f1_31[0]"},
+        "texts": {"1i.name": _P1 + "Table[0].Row1i[0].f1_03[0]", "1i.tin": _P1 + "Table[0].Row1i[0].f1_04[0]"},
         "descriptions": {},
     }},
     "schedule_se": {2025: {
@@ -281,7 +304,7 @@ def schedule_2(result: dict, sch_se: dict | None = None) -> dict:
     return {"form": "schedule_2", "lines": s.lines, "descriptions": {}, "to_complete": []}
 
 
-def schedule_3(result: dict) -> dict:
+def schedule_3(result: dict, savers_line: int | None = None) -> dict:
     """Schedule 3: nonrefundable credits (Part I, line 8 -> 1040 line 20) and other payments and refundable credits
     (Part II, line 15 -> 1040 line 31). The calculator limits the nonrefundable credits together to the tax on line 18;
     the limited total is shown in the order the credit forms take it: education, then Saver's, then credits given."""
@@ -289,7 +312,7 @@ def schedule_3(result: dict) -> dict:
     credits = result.get("credits") or {}
     room = credits.get("other_nonrefundable", 0)
     education = min(room, (credits.get("education") or {}).get("nonrefundable", 0))
-    savers = min(room - education, credits.get("savers_credit", 0))
+    savers = min(room - education, credits.get("savers_credit", 0)) if savers_line is None else savers_line
     given = room - education - savers
     s.put("3", education, "Form 8863, line 19")
     s.put("4", savers, "Form 8880, line 12")
@@ -413,6 +436,14 @@ def _schedule_header(kind: str, header: dict, fields: dict) -> tuple[dict, dict,
                 boxes[fields["boxes"][line]] = "/1" if answer else "/2"
         if header.get("foreign_accounts") is None or header.get("foreign_trust") is None:
             notes.append("Schedule B Part III: answer the foreign account (7a) and foreign trust (8) questions.")
+    if kind == "form_8995":
+        business = header.get("business") or {}
+        if business.get("name") or business.get("description"):
+            texts[fields["texts"]["1i.name"]] = str(business.get("name") or business.get("description"))
+        digits = _ssn(business.get("ein") or header.get("ssn") or "")
+        if len(digits) == 9:
+            texts[fields["texts"]["1i.tin"]] = (f"{digits[:2]}-{digits[2:]}" if business.get("ein")
+                                                else f"{digits[:3]}-{digits[3:5]}-{digits[5:]}")
     if kind == "schedule_1a" and header.get("vehicle_vin"):
         texts[fields["texts"]["22a.vin"]] = str(header["vehicle_vin"])
         notes = [n for n in notes if "VIN" not in n]
@@ -554,6 +585,127 @@ def schedule_1a_form(result: dict, agi_line: int) -> dict | None:
     return {"form": "schedule_1a", "lines": s.lines, "descriptions": {}, "texts": {}, "to_complete": notes}
 
 
+def schedule_8812(result: dict, agi_line: int, credit_limit: int) -> dict | None:
+    """Schedule 8812, worked on the form: the child tax credit and credit for other dependents after the phase-out
+    (lines 1 to 12), limited by Credit Limit Worksheet A (credit_limit: 1040 line 18 less Schedule 3 line 8) on line 14
+    (-> 1040 line 19), and the additional child tax credit by the earned income method (Part II-A, line 27 -> 1040
+    line 28). Part II-B, for three or more children, is not computed."""
+    import math
+    from .tax_data import by_status, year_data
+    counts = result.get("dependent_counts") or {}
+    children, others = counts.get("qualifying_children", 0), counts.get("other_dependents", 0)
+    if not children and not others:
+        return None
+    rules = year_data(result.get("tax_year"))["child_tax_credit"]
+    status = result.get("filing_status", "single")
+    s = _Lines(keep=("14",))
+    texts, boxes, notes = {}, {}, []
+    s.put("1", agi_line, "Form 1040, line 11a", rounded=True)
+    s.put("3", s("1") + s("2d"), "Lines 1 and 2d", rounded=True)
+    s.put("4", children, "Qualifying children under 17 with the required SSN", rounded=True)
+    s.put("5", s("4") * rules["per_child"], f"Line 4 x ${rules['per_child']:,}", rounded=True)
+    s.put("6", others, "Other dependents", rounded=True)
+    s.put("7", s("6") * rules["other_dependent"], f"Line 6 x ${rules['other_dependent']:,}", rounded=True)
+    s.put("8", s("5") + s("7"), "Lines 5 and 7", rounded=True)
+    s.put("9", by_status(rules["phaseout_start"], status), "$400,000 married filing jointly, else $200,000", rounded=True)
+    over = s("3") - s("9")
+    s.put("10", math.ceil(over / 1000) * 1000 if over > 0 else 0, "Line 3 minus line 9, up to the next $1,000",
+          rounded=True)
+    s.put("11", Decimal(s("10")) * Decimal("0.05"), "Line 10 x 5%")
+    # Each question lists No first (/1), then Yes (/2)
+    boxes["12"] = "/2" if s("8") > s("11") else "/1"
+    s.put("12", max(0, s("8") - s("11")), "Line 8 minus line 11", rounded=True)
+    s.put("13", max(0, credit_limit), "Credit Limit Worksheet A: Form 1040 line 18 less Schedule 3 line 8", rounded=True)
+    s.put("14", min(s("12"), s("13")), "The smaller of line 12 or line 13", rounded=True)
+    if children and s("12") > s("14"):
+        s.put("16a", s("12") - s("14"), "Line 12 minus line 14", rounded=True)
+        s.put("16b", children * rules["refundable_max"], f"Qualifying children x ${rules['refundable_max']:,}",
+              rounded=True)
+        texts["16b.count"] = str(children)
+        s.put("17", min(s("16a"), s("16b")), "The smaller of line 16a or line 16b", rounded=True)
+        s.put("18a", (result.get("credits") or {}).get("earned_income", 0), "Earned income (instructions, line 18a)")
+        floor = rules["earned_income_floor"]
+        boxes["19"] = "/2" if s("18a") > floor else "/1"
+        if s("18a") > floor:
+            s.put("19", s("18a") - floor, f"Line 18a minus ${floor:,}", rounded=True)
+        s.put("20", Decimal(s("19")) * Decimal(rules["refundable_rate"]), "Line 19 x 15%")
+        boxes["next"] = "/2" if s("16b") >= 3 * rules["refundable_max"] else "/1"     # line 16b $5,100 or more?
+        s.put("27", min(s("17"), s("20")), "The smaller of line 17 or line 20", rounded=True)
+        if s("16b") >= 3 * rules["refundable_max"] and s("20") < s("17"):
+            notes.append("Schedule 8812 Part II-B (three or more children) may give a larger credit; it is not computed.")
+    return {"form": "schedule_8812", "lines": s.lines, "descriptions": {}, "texts": texts, "boxes": boxes,
+            "to_complete": notes}
+
+
+def form_8880(result: dict, agi_line: int, tax_line_18: int, education_credit: int) -> dict | None:
+    """Form 8880, worked on the form: up to $2,000 of contributions each for you and your spouse (joint return), times
+    the rate for the AGI on line 8, limited by the Credit Limit Worksheet (1040 line 18 less the education credit on
+    Schedule 3 line 3). Line 12 goes to Schedule 3 line 4. The contributions are entered on line 2 (workplace plans);
+    IRA contributions belong on line 1, and distributions received reduce them on line 4."""
+    from .tax_data import by_status, year_data
+    given = result.get("savers_inputs") or {}
+    if not (given.get("you") or given.get("spouse")):
+        return None
+    status = result.get("filing_status", "single")
+    rules = year_data(result.get("tax_year"))["savers_credit"]
+    s = _Lines()
+    texts = {}
+    columns = [("a", given.get("you", 0))]
+    if status == "married_filing_jointly":
+        columns.append(("b", given.get("spouse", 0)))
+    for col, amount in columns:
+        s.put(f"2.{col}", amount, "Retirement contributions entered on the return")
+        s.put(f"3.{col}", s(f"1.{col}") + s(f"2.{col}"), "Lines 1 and 2", rounded=True)
+        s.put(f"5.{col}", max(0, s(f"3.{col}") - s(f"4.{col}")), "Line 3 minus line 4", rounded=True)
+        s.put(f"6.{col}", min(s(f"5.{col}"), rules["max_contribution"]),
+              f"The smaller of line 5 or ${rules['max_contribution']:,}", rounded=True)
+    s.put("7", s("6.a") + s("6.b"), "The amounts on line 6", rounded=True)
+    if not s("7"):
+        return None
+    s.put("8", agi_line, "Form 1040, line 11a", rounded=True)
+    limits = by_status(rules["limits"], status)
+    rate = next((Decimal(r) for limit, r in zip(limits, rules["rates"]) if s("8") <= limit), Decimal("0"))
+    texts["9.rate"] = str(rate).split(".")[-1].rstrip("0") or "0"          # the form prints "x 0." before the box
+    s.put("10", Decimal(s("7")) * rate, f"Line 7 x {rate}")
+    s.put("11", max(0, tax_line_18 - education_credit), "Credit Limit Worksheet: Form 1040 line 18 less Schedule 3 line 3",
+          rounded=True)
+    s.put("12", min(s("10"), s("11")), "The smaller of line 10 or line 11", rounded=True)
+    notes = ["Form 8880: the contributions are on line 2; move IRA contributions to line 1 and enter distributions "
+             "received on line 4."]
+    return {"form": "form_8880", "lines": s.lines, "descriptions": {}, "texts": texts, "to_complete": notes}
+
+
+def form_8995(result: dict, sch_c: dict | None, sch_1: dict, taxable_before_qbi: int) -> dict | None:
+    """Form 8995 for one business with taxable income before the deduction at or under the year's threshold: 20% of
+    qualified business income (Schedule C profit less the deductible part of SE tax), limited to 20% of taxable income
+    less net capital gain and qualified dividends. Line 15 goes to 1040 line 13a. Over the threshold the return needs
+    Form 8995-A, which is not filled."""
+    from .tax_data import by_status, year_data
+    if sch_c is None or not sch_c["lines"].get("31", {}).get("amount", 0) > 0:
+        return None
+    threshold = by_status(year_data(result.get("tax_year"))["qbi"]["threshold"], result.get("filing_status", "single"))
+    if taxable_before_qbi > threshold:
+        return {"form": "form_8995", "lines": {}, "descriptions": {}, "texts": {}, "skip": True,
+                "to_complete": ["Form 8995-A: taxable income before the QBI deduction is over the threshold, so the "
+                                "deduction needs Form 8995-A (not filled)."]}
+    s = _Lines(keep=("15",))
+    profit = sch_c["lines"]["31"]["amount"]
+    half_se = sch_1["lines"].get("15", {}).get("amount", 0)
+    s.put("1i.c", max(0, profit - half_se), ["Schedule C, line 31", "less Schedule 1, line 15"], rounded=True)
+    s.put("2", s("1i.c"), "Line 1, column (c)", rounded=True)
+    s.put("4", max(0, s("2") + s("3")), "Lines 2 and 3", rounded=True)
+    s.put("5", Decimal(s("4")) * Decimal("0.20"), "Line 4 x 20%")
+    s.put("10", s("5") + s("9"), "Lines 5 and 9", rounded=True)
+    s.put("11", taxable_before_qbi, "Form 1040 line 11b less lines 12e and 13b", rounded=True)
+    gain = (result.get("capital_gains") or {}).get("net_capital_gain", 0) + (result.get("qualified_dividends") or 0)
+    s.put("12", gain, "Net capital gain plus qualified dividends")
+    s.put("13", max(0, s("11") - s("12")), "Line 11 minus line 12", rounded=True)
+    s.put("14", Decimal(s("13")) * Decimal("0.20"), "Line 13 x 20%")
+    s.put("15", min(s("10"), s("14")), "The smaller of line 10 or line 14", rounded=True)
+    return {"form": "form_8995", "lines": s.lines, "descriptions": {}, "texts": {"1i.name": "Schedule C business"},
+            "to_complete": []}
+
+
 def form_1040(result: dict, income_items: list[dict], document_types: dict | None = None) -> dict:
     """The Form 1040 lines of a calculated return, in whole dollars, each with its sources, and the schedules it needs.
 
@@ -600,9 +752,16 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
         f.put("12e", total(sa, "17"), "Schedule A, line 17", rounded=True)
     else:
         f.put("12e", result.get("standard_deduction", 0), "Standard deduction (1040 instructions, line 12)")
-    f.put("13a", (result.get("qbi") or {}).get("deduction", 0), "Form 8995, line 15")
     if s1a is not None:
         f.put("13b", total(s1a, "38"), "Schedule 1-A, line 38", rounded=True)
+    f8995 = form_8995(result, sc, s1, max(0, f("11b") - f("12e") - f("13b")))
+    if f8995 is not None and not f8995.get("skip"):
+        f.put("13a", total(f8995, "15"), "Form 8995, line 15", rounded=True)
+    else:
+        f.put("13a", (result.get("qbi") or {}).get("deduction", 0), "Form 8995-A" if f8995 else "Form 8995, line 15")
+        if f8995 is not None:
+            to_complete.extend(f8995["to_complete"])
+            f8995 = None
     f.put("14", f("12e") + f("13a") + f("13b"), "Lines 12e, 13a and 13b", rounded=True)
     f.put("15", max(0, f("11b") - f("14")), "Line 11b minus line 14", rounded=True)
 
@@ -615,7 +774,16 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
     f.put("18", f("16") + f("17"), "Lines 16 and 17", rounded=True)
 
     credits = result.get("credits") or {}
-    f.put("19", credits.get("nonrefundable_child_credits", 0), "Schedule 8812, line 14")
+    # Form 8880 is limited by line 18 less the education credit and gives Schedule 3 line 4; Schedule 8812 is limited
+    # by line 18 less Schedule 3 line 8 (Credit Limit Worksheet A).
+    f8880 = form_8880(result, f("11a"), f("18"), total(s3, "3"))
+    if f8880 is not None:
+        s3 = schedule_3(result, savers_line=total(f8880, "12"))
+    f8812 = schedule_8812(result, f("11a"), f("18") - total(s3, "8"))
+    if f8812 is not None:
+        f.put("19", total(f8812, "14"), "Schedule 8812, line 14", rounded=True)
+    else:
+        f.put("19", credits.get("nonrefundable_child_credits", 0), "Schedule 8812, line 14")
     f.put("20", total(s3, "8"), "Schedule 3, line 8", rounded=True)
     f.put("21", f("19") + f("20"), "Lines 19 and 20", rounded=True)
     f.put("22", max(0, f("18") - f("21")), "Line 18 minus line 21", rounded=True)
@@ -637,7 +805,10 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
     if estimated:
         f.put("26", sum(i.get("amount", 0) for i in estimated), [_item_source(i) for i in estimated])
     f.put("27a", credits.get("earned_income_credit", 0), "Schedule EIC / EIC Worksheet")
-    f.put("28", credits.get("additional_child_tax_credit", 0), "Schedule 8812, line 27")
+    if f8812 is not None:
+        f.put("28", total(f8812, "27"), "Schedule 8812, line 27", rounded=True)
+    else:
+        f.put("28", credits.get("additional_child_tax_credit", 0), "Schedule 8812, line 27")
     f.put("29", (credits.get("education") or {}).get("aotc_refundable", 0), "Form 8863, line 8")
     f.put("31", total(s3, "15"), "Schedule 3, line 15", rounded=True)
     f.put("32", sum(f(l) for l in ("27a", "28", "29", "30", "31")), "Lines 27a, 28, 29, 30 and 31", rounded=True)
@@ -648,7 +819,7 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
     elif f("24") > f("33"):
         f.put("37", f("24") - f("33"), "Line 24 minus line 33", rounded=True)
 
-    schedules = {s["form"]: s for s in (s1, s1a, s2, s3, sa, sb, sc, sse)
+    schedules = {s["form"]: s for s in (s1, s1a, s2, s3, sa, sb, sc, sse, f8812, f8880, f8995)
                  if s is not None and (s["form"] == "schedule_c" or any(e["amount"] for e in s["lines"].values()))}
     for schedule in schedules.values():
         to_complete.extend(schedule["to_complete"])
@@ -753,6 +924,7 @@ def fill_1040(form: dict, header: dict | None, output_path: str) -> dict:
         stexts.update({fields["texts"][key]: text for key, text in schedule.get("texts", {}).items()})
         extra_texts, sboxes, notes = _schedule_header(kind, header, fields)
         stexts.update(extra_texts)
+        sboxes.update({fields["boxes"][key]: state for key, state in schedule.get("boxes", {}).items()})
         to_complete.extend(notes)
         if kind == "schedule_1a" and header.get("vehicle_vin"):
             to_complete[:] = [n for n in to_complete if not n.startswith("Schedule 1-A line 22")]

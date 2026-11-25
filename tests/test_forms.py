@@ -130,6 +130,7 @@ def test_each_line_field_sits_beside_its_printed_line_number(name, pdf_name, roo
         cy = heights[pno] - (y0 + y1) / 2
         left = sorted((w for w in words[pno] if w["top"] - 2 <= cy <= w["bottom"] + 2 and w["x1"] <= x0 + 2),
                       key=lambda w: w["x0"])
+        left = [w for w in left if w["text"] != "("]            # a loss line prints "3 (" before its box
         assert left and left[-1]["text"] == line, (line, field, left[-1]["text"] if left else None)
 
 
@@ -216,9 +217,9 @@ def test_the_return_file_has_the_schedules_behind_the_1040(tmp_path):
     _, form = _schedules_return()
     done = fill_1040(form, {"first_name": "Rowan", "last_name": "Example", "ssn": "400001111", "digital_assets": False},
                      str(tmp_path / "return.pdf"))
-    assert done["forms"] == ["1040", "schedule_1", "schedule_2", "schedule_c", "schedule_se"]
+    assert done["forms"] == ["1040", "schedule_1", "schedule_2", "schedule_c", "schedule_se", "form_8995"]
     reader = PdfReader(done["path"])
-    assert len(reader.pages) == 10
+    assert len(reader.pages) == 11
     values = {k: v.get("/V") for k, v in reader.get_fields().items()}
     assert values["Schedule1_topmostSubform[0].Page1[0].f1_07[0]"] == "12,000"        # Schedule 1 line 3
     assert values["Schedule1_topmostSubform[0].Page1[0].f1_01[0]"] == "Rowan Example"
@@ -295,7 +296,8 @@ def test_schedule_headers_and_questions_are_filled(tmp_path):
                            "accounting_method": "cash", "material_participation": True,
                            "payments_requiring_1099": False}}
     done = fill_1040(form, header, str(tmp_path / "r.pdf"))
-    assert done["forms"] == ["1040", "schedule_1", "schedule_2", "schedule_b", "schedule_c", "schedule_se"]
+    assert done["forms"] == ["1040", "schedule_1", "schedule_2", "schedule_b", "schedule_c", "schedule_se",
+                             "form_8995"]
     assert done["to_complete"] == ["Sign and date the return (page 2)."]
     values = {k: v.get("/V") for k, v in PdfReader(done["path"]).get_fields().items()}
     assert values["ScheduleB_topmostSubform[0].Page1[0].Line1_ReadOrder[0].f1_03[0]"] == "Harbor Bank"
@@ -385,3 +387,71 @@ def test_schedules_a_and_1a_in_the_return_file(tmp_path):
     assert values["Schedule1A_form1[0].Page2[0].Table_Line22[0].Line22a[0].VIN-1_Comb[0].f2_01[0]"] == "1HGCM82633A004352"
     assert values["Schedule1A_form1[0].Page2[0].f2_23[0]"] == "3,000"                                 # line 38
     assert values["topmostSubform[0].Page2[0].f2_04[0]"] == "3,000"                                   # 1040 line 13b
+
+
+
+def test_schedule_8812_child_credit_and_actc():
+    items = [{"type": "wages", "amount": 40000}]
+    result = calculate_full_return("head_of_household", items, [], [], tax_year=2025, num_qualifying_children=2)
+    form = form_1040(result, items)
+    s = _amounts(form, "schedule_8812")
+    # 40,000 - 23,625 = 16,375 taxable; Tax Table 1,638 limits the credit (Credit Limit Worksheet A)
+    assert {k: s[k] for k in ("1", "4", "5", "8", "9", "12", "13", "14")} == \
+        {"1": 40000, "4": 2, "5": 4400, "8": 4400, "9": 200000, "12": 4400, "13": 1638, "14": 1638}
+    # Part II-A: 4,400 - 1,638 = 2,762, under 2 x 1,700 and under 15% x (40,000 - 2,500) = 5,625
+    assert {k: s[k] for k in ("16a", "16b", "17", "18a", "19", "20", "27")} == \
+        {"16a": 2762, "16b": 3400, "17": 2762, "18a": 40000, "19": 37500, "20": 5625, "27": 2762}
+    assert (form["lines"]["19"]["amount"], form["lines"]["28"]["amount"]) == (1638, 2762)
+    # No is the first box (/1), Yes the second (/2): line 12 Yes, line 19 Yes, line 16b under $5,100 so No
+    assert form["schedules"]["schedule_8812"]["boxes"] == {"12": "/2", "19": "/2", "next": "/1"}
+
+
+def test_schedule_8812_phase_out_rounds_up_to_the_next_thousand():
+    items = [{"type": "wages", "amount": 213400}]
+    form = form_1040(calculate_full_return("single", items, [], [], tax_year=2025, num_qualifying_children=1), items)
+    s = _amounts(form, "schedule_8812")
+    assert (s["10"], s["11"], s["12"], s["14"]) == (14000, 700, 1500, 1500)      # 13,400 over -> 14,000; 5% = 700
+
+
+def test_form_8880_rate_and_limit():
+    items = [{"type": "wages", "amount": 24000}]
+    form = form_1040(calculate_full_return("single", items, [], [], tax_year=2025, retirement_contributions=3000), items)
+    s = _amounts(form, "form_8880")
+    # $2,000 at 20% (AGI 24,000: over 23,750, up to 25,500); the tax (Tax Table on 8,275 = 828) does not limit it
+    assert s == {"2.a": 3000, "3.a": 3000, "5.a": 3000, "6.a": 2000, "7": 2000, "8": 24000, "10": 400, "11": 828,
+                 "12": 400}
+    assert form["schedules"]["form_8880"]["texts"] == {"9.rate": "2"}
+    assert form["schedules"]["schedule_3"]["lines"]["4"]["amount"] == 400 and form["lines"]["20"]["amount"] == 400
+
+
+def test_form_8995_for_a_sole_proprietor_under_the_threshold():
+    _, form = _schedules_return()
+    s = _amounts(form, "form_8995")
+    # QBI: Schedule C 12,000 less half the SE tax 848; 20% = 2,230 (11,152 x 0.2 = 2,230.40)
+    assert (s["1i.c"], s["2"], s["4"], s["5"], s["10"]) == (11152, 11152, 11152, 2230, 2230)
+    assert s["11"] == form["lines"]["11b"]["amount"] - form["lines"]["12e"]["amount"]
+    assert s["15"] == min(s["10"], s["14"]) == form["lines"]["13a"]["amount"]
+
+
+def test_over_the_qbi_threshold_needs_form_8995_a():
+    items = [{"type": "wages", "amount": 300000}, {"type": "self_employment", "amount": 20000}]
+    form = form_1040(calculate_full_return("single", items, [], [], tax_year=2025), items)
+    assert "form_8995" not in form["schedules"]
+    assert any(n.startswith("Form 8995-A") for n in form["to_complete"])
+
+
+def test_credit_forms_in_the_return_file(tmp_path):
+    items = [{"type": "wages", "amount": 40000}, {"type": "self_employment", "amount": 6000}]
+    result = calculate_full_return("head_of_household", items, [], [], tax_year=2025, num_qualifying_children=2,
+                                   retirement_contributions=1000)
+    form = form_1040(result, items)
+    done = fill_1040(form, {"first_name": "Rowan", "last_name": "Example", "ssn": "400001111", "digital_assets": False,
+                            "business": {"name": "Rowan Edits"}}, str(tmp_path / "r.pdf"))
+    assert done["forms"][-3:] == ["schedule_8812", "form_8880", "form_8995"]
+    values = {k: v.get("/V") for k, v in PdfReader(done["path"]).get_fields().items()}
+    assert values["Schedule8812_topmostSubform[0].Page1[0].c1_1[1]"] == "/2"                       # line 12 Yes
+    assert values["Schedule8812_topmostSubform[0].Page1[0].c1_1[0]"] == "/Off"
+    assert values["Schedule8812_topmostSubform[0].Page2[0].f2_3[0]"] == "2"                        # 16b children
+    assert values["Form8880_topmostSubform[0].Page1[0].f1_17[0]"] == "1"     # x 0.1: HoH AGI about 45,576
+    assert values["Form8995_topmostSubform[0].Page1[0].Table[0].Row1i[0].f1_03[0]"] == "Rowan Edits"
+    assert values["Form8995_topmostSubform[0].Page1[0].Table[0].Row1i[0].f1_04[0]"] == "400-00-1111"

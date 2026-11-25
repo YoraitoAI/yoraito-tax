@@ -824,6 +824,8 @@ def calculate_full_return(
         "schedule_se": schedule_se_result if se_income else None,
         "medicare_wages": medicare_wages, "net_investment_income": net_investment_income,
         "rental_net": rental_net,
+        "dependent_counts": {"qualifying_children": num_qualifying_children, "other_dependents": num_dependents},
+        "savers_inputs": {"you": retirement_contributions, "spouse": spouse_retirement_contributions},
         "schedule_c": se_result if se_gross_receipts > 0 else None,
         "social_security_wages": social_security_wages,
     }
