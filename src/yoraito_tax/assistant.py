@@ -42,6 +42,11 @@ def return_facts(store, return_id: str) -> dict:
         "documents": [{"doc_id": d[0], "type": d[1], "review": d[2]} for d in docs],
         "to_complete": form["to_complete"],
     }
+    state = result.get("state_info") or {}
+    if state.get("name"):
+        facts["state"] = {"code": state.get("state"), "name": state["name"], "tax": round(state.get("tax") or 0, 2),
+                          "status": state.get("status"), "starts_from": state.get("base_label", ""),
+                          "notes": state.get("notes", ""), "source": state.get("source", "")}
     facts["checks"] = checks(result, form, facts["documents"], items)
     return facts
 
@@ -68,6 +73,10 @@ def checks(result: dict, form: dict, documents: list[dict], items: list[dict]) -
         notes.append("EITC with investment income over the 2025 limit of $11,950: check eligibility.")
     if result.get("itemized_deduction") and (result.get("itemized_deduction") or 0) > 0.5 * (result.get("agi") or 1):
         notes.append("Itemized deductions are more than half of AGI: keep the records for Schedule A.")
+    state = result.get("state_info") or {}
+    if state.get("status") == "estimate" and state.get("type") != "none":
+        notes.append(f"{state.get('name')} tax is an estimate (its 2025 figures are not yet checked against the "
+                     "state's instructions): review it before filing the state return.")
     return notes + [n for n in form.get("to_complete", []) if n not in notes]
 
 

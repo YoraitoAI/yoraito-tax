@@ -51,7 +51,7 @@ def test_calculate_flat_tax_state():
     result = calculate_state_tax("CO", 100000, "single")
     assert result["type"] == "flat"
     assert result["tax"] > 0
-    assert result["rate"] == 0.0425
+    assert result["rate"] == 0.044          # 2025 (Book 104); 4.25% was a 2024-only reduction
 
 
 def test_calculate_progressive_state():

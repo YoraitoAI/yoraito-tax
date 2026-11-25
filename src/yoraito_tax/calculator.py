@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from decimal import Decimal, ROUND_HALF_UP
-from .state_tax import calculate_state_tax
+from .state_tax import calculate_state_tax, state_return  # noqa: F401  (calculate_state_tax kept for importers)
 from .deductions import calculate_itemized_deductions, calculate_above_the_line, calculate_capital_gains, schedule_1a
 from .self_employment import calculate_schedule_c, calculate_rental_income, calculate_retirement_distribution
 from typing import Any
@@ -820,12 +820,15 @@ def calculate_full_return(
 
     effective_rate = calculate_effective_rate(total_tax, total_income)
 
-    # State tax
+    # State tax: from the state's own starting point (federal AGI, or federal taxable income for the states that start
+    # there), with its own deductions and exemptions; it used to start every state from federal taxable income
     state_tax = 0.0
     state_info = {}
     if state:
         itemized_for_state = deduction_amount if use_itemized else 0.0
-        state_result = calculate_state_tax(state, taxable_income, filing_status, itemized_deductions=itemized_for_state)
+        state_result = state_return(state, filing_status, agi, taxable_income,
+                                    dependents=num_qualifying_children + num_dependents,
+                                    itemized_deductions=itemized_for_state, tax_year=tax_year)
         state_tax = state_result.get("tax", 0.0)
         state_info = state_result
 

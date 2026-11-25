@@ -296,7 +296,11 @@ def main(argv=None):
         print(f"  Effective Rate: {result['effective_rate']}%")
         print(f"  Marginal Rate: {result['marginal_rate'] * 100:.0f}%")
         if result.get("state_tax", 0) > 0:
-            print(f"  State Tax ({result['state_info'].get('name', args.state)}): ${result['state_tax']:,.2f}")
+            info = result["state_info"]
+            print(f"  State Tax ({info.get('name', args.state)}, {info.get('status', 'estimate')}): "
+                  f"${result['state_tax']:,.2f}")
+            if info.get("base_label"):
+                print(f"    starts from {info['base_label']}")
 
     elif args.cmd == "report":
         store = TaxStore()

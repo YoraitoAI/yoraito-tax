@@ -132,6 +132,9 @@ def return_inputs(store, return_id: str, state: str = "") -> dict:
     if not ret:
         raise ValueError("Return not found")
     taxpayer_id, filing_status = ret
+    if not state:   # the taxpayer's state unless another is asked for (stored returns had no state tax before)
+        row = store.conn.execute("SELECT state FROM taxpayers WHERE id = ?", [taxpayer_id]).fetchone()
+        state = (row[0] or "").strip().upper() if row else ""
     year = store.return_year(return_id) or 2025
     deductions = store.get_deductions(return_id)
     by_type: dict[str, float] = {}

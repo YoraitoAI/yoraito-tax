@@ -1,302 +1,512 @@
-"""State tax calculation for yoraito-tax.
+"""State income tax for yoraito-tax: all 50 states and DC, tax year 2025.
 
-Covers all 50 US states + DC for tax year 2025.
-Data is stored as structured dictionaries for easy updates when tax laws change.
+Each state starts from its own base and applies its own deductions, exemptions, rate schedule and surtaxes:
 
-Each state entry has:
-- name: Full state name
-- abbr: 2-letter abbreviation
-- has_income_tax: Whether the state has income tax
-- tax_type: "none", "flat", or "progressive"
-- brackets: List of (upper_limit, rate) tuples for progressive states
-- flat_rate: Flat rate for flat-tax states
-- standard_deduction: {filing_status: amount}
-- personal_exemption: per-person exemption amount
-- notes: Special notes
+- base: "federal_agi" (most states), "federal_taxable_income" (CO, MT, ND, SC: the federal deductions are already in
+  it, so no state standard deduction is taken again) or "own" (AL, AR, MA, MS, NJ, PA compute their own income;
+  federal AGI stands in for it and the difference is listed in not_modelled).
+- schedule: rows (over, tax at that amount, rate on the excess), as the states print them, so a schedule with a step
+  (Ohio's $342 at $26,050) is followed exactly.
+- status: "verified" when the 2025 figures were checked against the state's own 2025 instructions (source names
+  the document), else "estimate": the Tax Foundation's 2025 table (rates and brackets as of 1 January 2025), with what
+  is known to differ in notes. Every result carries the status, so an estimate is never shown as a final figure.
+
+For tax years after 2025 the 2025 figures are used and the result is marked "estimate".
+
+STATE_TAX_DATA keeps the earlier shape (name, type, brackets as (upper limit, rate), standard_deduction,
+personal_exemption, flat_rate, notes) for existing callers; calculate_state_tax() keeps its signature.
 """
 
 from __future__ import annotations
 
-from decimal import Decimal
-from typing import Any
+INF = float("inf")
 
-# Filing status keys
 SINGLE = "single"
 MFJ = "married_filing_jointly"
 MFS = "married_filing_separately"
 HOH = "head_of_household"
+STATUSES = (SINGLE, MFJ, MFS, HOH)
 
-# 2025 State Tax Data
-# Sources: State revenue departments, Tax Foundation 2025 state tax brackets
-# Last updated: November 2026 (for tax year 2025)
+FIGURES_YEAR = 2025
+TAX_FOUNDATION_2025 = ("Tax Foundation, State Individual Income Tax Rates and Brackets, 2025 "
+                       "(taxfoundation.org/data/all/state/state-income-tax-rates/), as of 1 January 2025")
+FEDERAL_SD_NOTE = ("The federal standard deduction for 2025 rose to $15,750 / $31,500 in July 2025; whether this "
+                   "state follows the increase depends on its conformity date. The $15,000 / $30,000 figures are "
+                   "used.")
 
-STATE_TAX_DATA = {
-    "AL": {"name": "Alabama", "type": "progressive", "brackets": {
-        SINGLE: [(500, 0.02), (3000, 0.04), (float("inf"), 0.05)],
-        MFJ: [(1000, 0.02), (6000, 0.04), (float("inf"), 0.05)],
-        MFS: [(500, 0.02), (3000, 0.04), (float("inf"), 0.05)],
-        HOH: [(500, 0.02), (3000, 0.04), (float("inf"), 0.05)],
-    }, "standard_deduction": {SINGLE: 3000, MFJ: 8500, MFS: 4250, HOH: 5900}, "personal_exemption": 1500},
-    "AK": {"name": "Alaska", "type": "none", "brackets": {}, "standard_deduction": {}, "personal_exemption": 0, "notes": "No state income tax"},
-    "AZ": {"name": "Arizona", "type": "flat", "flat_rate": 0.025, "brackets": {}, "standard_deduction": {SINGLE: 14600, MFJ: 29200, MFS: 14600, HOH: 21900}, "personal_exemption": 0},
-    "AR": {"name": "Arkansas", "type": "progressive", "brackets": {
-        SINGLE: [(5499, 0.02), (10899, 0.04), (27499, 0.044), (87000, 0.047), (float("inf"), 0.039)],
-        MFJ: [(5499, 0.02), (10899, 0.04), (27499, 0.044), (87000, 0.047), (float("inf"), 0.039)],
-        MFS: [(5499, 0.02), (10899, 0.04), (27499, 0.044), (87000, 0.047), (float("inf"), 0.039)],
-        HOH: [(5499, 0.02), (10899, 0.04), (27499, 0.044), (87000, 0.047), (float("inf"), 0.039)],
-    }, "standard_deduction": {SINGLE: 2340, MFJ: 4680, MFS: 2340, HOH: 3510}, "personal_exemption": 0, "notes": "Top rate 3.9% (reduced)"},
-    "CA": {"name": "California", "type": "progressive", "brackets": {
-        SINGLE: [(10756, 0.01), (25499, 0.02), (40245, 0.04), (55866, 0.06), (70606, 0.08), (360659, 0.093), (432787, 0.103), (721314, 0.113), (float("inf"), 0.123)],
-        MFJ: [(21512, 0.01), (50998, 0.02), (80490, 0.04), (111732, 0.06), (141212, 0.08), (721318, 0.093), (865574, 0.103), (1442628, 0.113), (float("inf"), 0.123)],
-        MFS: [(10756, 0.01), (25499, 0.02), (40245, 0.04), (55866, 0.06), (70606, 0.08), (360659, 0.093), (432787, 0.103), (721314, 0.113), (float("inf"), 0.123)],
-        HOH: [(21526, 0.01), (51272, 0.02), (66018, 0.04), (81264, 0.06), (96009, 0.08), (490493, 0.093), (588593, 0.103), (980987, 0.113), (float("inf"), 0.123)],
-    }, "standard_deduction": {SINGLE: 5540, MFJ: 11080, MFS: 5540, HOH: 11080}, "personal_exemption": 0, "notes": "12.3% top rate includes 1% mental health surcharge"},
-    "CO": {"name": "Colorado", "type": "flat", "flat_rate": 0.0425, "brackets": {}, "standard_deduction": {SINGLE: 14600, MFJ: 29200, MFS: 14600, HOH: 21900}, "personal_exemption": 0},
-    "CT": {"name": "Connecticut", "type": "progressive", "brackets": {
-        SINGLE: [(10000, 0.03), (50000, 0.05), (100000, 0.055), (200000, 0.06), (250000, 0.065), (500000, 0.069), (float("inf"), 0.0699)],
-        MFJ: [(20000, 0.03), (100000, 0.05), (200000, 0.055), (400000, 0.06), (500000, 0.065), (1000000, 0.069), (float("inf"), 0.0699)],
-        MFS: [(10000, 0.03), (50000, 0.05), (100000, 0.055), (200000, 0.06), (250000, 0.065), (500000, 0.069), (float("inf"), 0.0699)],
-        HOH: [(20000, 0.03), (100000, 0.05), (200000, 0.055), (400000, 0.06), (500000, 0.065), (1000000, 0.069), (float("inf"), 0.0699)],
-    }, "standard_deduction": {SINGLE: 0, MFJ: 0, MFS: 0, HOH: 0}, "personal_exemption": 0},
-    "DE": {"name": "Delaware", "type": "progressive", "brackets": {
-        SINGLE: [(2000, 0.022), (5000, 0.039), (10000, 0.048), (20000, 0.052), (25000, 0.0555), (60000, 0.066), (float("inf"), 0.066)],
-        MFJ: [(2000, 0.022), (5000, 0.039), (10000, 0.048), (20000, 0.052), (25000, 0.0555), (60000, 0.066), (float("inf"), 0.066)],
-        MFS: [(2000, 0.022), (5000, 0.039), (10000, 0.048), (20000, 0.052), (25000, 0.0555), (60000, 0.066), (float("inf"), 0.066)],
-        HOH: [(2000, 0.022), (5000, 0.039), (10000, 0.048), (20000, 0.052), (25000, 0.0555), (60000, 0.066), (float("inf"), 0.066)],
-    }, "standard_deduction": {SINGLE: 3250, MFJ: 6500, MFS: 3250, HOH: 3250}, "personal_exemption": 0},
-    "FL": {"name": "Florida", "type": "none", "brackets": {}, "standard_deduction": {}, "personal_exemption": 0, "notes": "No state income tax"},
-    "GA": {"name": "Georgia", "type": "flat", "flat_rate": 0.0539, "brackets": {}, "standard_deduction": {SINGLE: 12000, MFJ: 24000, MFS: 12000, HOH: 12000}, "personal_exemption": 0, "notes": "Reduced from 5.49%"},
-    "HI": {"name": "Hawaii", "type": "progressive", "brackets": {
-        SINGLE: [(2400, 0.014), (4800, 0.032), (9600, 0.055), (14400, 0.064), (19200, 0.068), (24000, 0.072), (36000, 0.076), (48000, 0.079), (150000, 0.0825), (175000, 0.09), (200000, 0.10), (300000, 0.11), (float("inf"), 0.11)],
-        MFJ: [(4800, 0.014), (9600, 0.032), (19200, 0.055), (28800, 0.064), (38400, 0.068), (48000, 0.072), (72000, 0.076), (96000, 0.079), (300000, 0.0825), (350000, 0.09), (400000, 0.10), (600000, 0.11), (float("inf"), 0.11)],
-        MFS: [(2400, 0.014), (4800, 0.032), (9600, 0.055), (14400, 0.064), (19200, 0.068), (24000, 0.072), (36000, 0.076), (48000, 0.079), (150000, 0.0825), (175000, 0.09), (200000, 0.10), (300000, 0.11), (float("inf"), 0.11)],
-        HOH: [(3600, 0.014), (7200, 0.032), (14400, 0.055), (21600, 0.064), (28800, 0.068), (36000, 0.072), (54000, 0.076), (72000, 0.079), (225000, 0.0825), (262500, 0.09), (300000, 0.10), (450000, 0.11), (float("inf"), 0.11)],
-    }, "standard_deduction": {SINGLE: 2200, MFJ: 4400, MFS: 2200, HOH: 3212}, "personal_exemption": 0},
-    "ID": {"name": "Idaho", "type": "flat", "flat_rate": 0.05695, "brackets": {}, "standard_deduction": {SINGLE: 14600, MFJ: 29200, MFS: 14600, HOH: 21900}, "personal_exemption": 0},
-    "IL": {"name": "Illinois", "type": "flat", "flat_rate": 0.0495, "brackets": {}, "standard_deduction": {SINGLE: 0, MFJ: 0, MFS: 0, HOH: 0}, "personal_exemption": 2775},
-    "IN": {"name": "Indiana", "type": "flat", "flat_rate": 0.0305, "brackets": {}, "standard_deduction": {SINGLE: 0, MFJ: 0, MFS: 0, HOH: 0}, "personal_exemption": 1000, "notes": "County tax additional"},
-    "IA": {"name": "Iowa", "type": "flat", "flat_rate": 0.038, "brackets": {}, "standard_deduction": {SINGLE: 0, MFJ: 0, MFS: 0, HOH: 0}, "personal_exemption": 40, "notes": "Reduced from progressive to flat"},
-    "KS": {"name": "Kansas", "type": "progressive", "brackets": {
-        SINGLE: [(15000, 0.031), (30000, 0.0525), (float("inf"), 0.057)],
-        MFJ: [(30000, 0.031), (60000, 0.0525), (float("inf"), 0.057)],
-        MFS: [(15000, 0.031), (30000, 0.0525), (float("inf"), 0.057)],
-        HOH: [(15000, 0.031), (30000, 0.0525), (float("inf"), 0.057)],
-    }, "standard_deduction": {SINGLE: 3500, MFJ: 8000, MFS: 4000, HOH: 6000}, "personal_exemption": 0},
-    "KY": {"name": "Kentucky", "type": "flat", "flat_rate": 0.04, "brackets": {}, "standard_deduction": {SINGLE: 3160, MFJ: 3160, MFS: 3160, HOH: 3160}, "personal_exemption": 0, "notes": "Reduced from 4.5%"},
-    "LA": {"name": "Louisiana", "type": "progressive", "brackets": {
-        SINGLE: [(12500, 0.0185), (50000, 0.035), (float("inf"), 0.0425)],
-        MFJ: [(25000, 0.0185), (100000, 0.035), (float("inf"), 0.0425)],
-        MFS: [(12500, 0.0185), (50000, 0.035), (float("inf"), 0.0425)],
-        HOH: [(12500, 0.0185), (50000, 0.035), (float("inf"), 0.0425)],
-    }, "standard_deduction": {SINGLE: 12500, MFJ: 25000, MFS: 12500, HOH: 12500}, "personal_exemption": 0, "notes": "Reduced from 4.25% top rate"},
-    "ME": {"name": "Maine", "type": "progressive", "brackets": {
-        SINGLE: [(26050, 0.058), (61600, 0.0675), (float("inf"), 0.0715)],
-        MFJ: [(52100, 0.058), (123250, 0.0675), (float("inf"), 0.0715)],
-        MFS: [(26050, 0.058), (61600, 0.0675), (float("inf"), 0.0715)],
-        HOH: [(39050, 0.058), (92450, 0.0675), (float("inf"), 0.0715)],
-    }, "standard_deduction": {SINGLE: 14600, MFJ: 29200, MFS: 14600, HOH: 21900}, "personal_exemption": 0},
-    "MD": {"name": "Maryland", "type": "progressive", "brackets": {
-        SINGLE: [(1000, 0.02), (2000, 0.03), (3000, 0.04), (100000, 0.0475), (125000, 0.05), (150000, 0.0525), (250000, 0.055), (500000, 0.0575), (float("inf"), 0.0575)],
-        MFJ: [(1000, 0.02), (2000, 0.03), (3000, 0.04), (100000, 0.0475), (125000, 0.05), (150000, 0.0525), (250000, 0.055), (500000, 0.0575), (float("inf"), 0.0575)],
-        MFS: [(1000, 0.02), (2000, 0.03), (3000, 0.04), (100000, 0.0475), (125000, 0.05), (150000, 0.0525), (250000, 0.055), (500000, 0.0575), (float("inf"), 0.0575)],
-        HOH: [(1000, 0.02), (2000, 0.03), (3000, 0.04), (100000, 0.0475), (125000, 0.05), (150000, 0.0525), (250000, 0.055), (500000, 0.0575), (float("inf"), 0.0575)],
-    }, "standard_deduction": {SINGLE: 2600, MFJ: 5200, MFS: 2600, HOH: 2600}, "personal_exemption": 3200, "notes": "County tax additional (0.8%-3.2%)"},
-    "MA": {"name": "Massachusetts", "type": "flat", "flat_rate": 0.05, "brackets": {}, "standard_deduction": {SINGLE: 0, MFJ: 0, MFS: 0, HOH: 0}, "personal_exemption": 4400, "notes": "4% surtax on income over $1M"},
-    "MI": {"name": "Michigan", "type": "flat", "flat_rate": 0.0425, "brackets": {}, "standard_deduction": {SINGLE: 0, MFJ: 0, MFS: 0, HOH: 0}, "personal_exemption": 5600},
-    "MN": {"name": "Minnesota", "type": "progressive", "brackets": {
-        SINGLE: [(31690, 0.0535), (104090, 0.068), (193240, 0.0785), (float("inf"), 0.0985)],
-        MFJ: [(46330, 0.0535), (184050, 0.068), (321450, 0.0785), (float("inf"), 0.0985)],
-        MFS: [(23165, 0.0535), (92025, 0.068), (160725, 0.0785), (float("inf"), 0.0985)],
-        HOH: [(39000, 0.0535), (159400, 0.068), (274320, 0.0785), (float("inf"), 0.0985)],
-    }, "standard_deduction": {SINGLE: 14575, MFJ: 29150, MFS: 14575, HOH: 21875}, "personal_exemption": 0},
-    "MS": {"name": "Mississippi", "type": "flat", "flat_rate": 0.044, "brackets": {}, "standard_deduction": {SINGLE: 2300, MFJ: 4600, MFS: 2300, HOH: 3400}, "personal_exemption": 6000, "notes": "Reduced from 4.7%"},
-    "MO": {"name": "Missouri", "type": "progressive", "brackets": {
-        SINGLE: [(1207, 0.02), (2414, 0.025), (3621, 0.03), (4828, 0.035), (6035, 0.04), (7242, 0.045), (8449, 0.048), (float("inf"), 0.0495)],
-        MFJ: [(1207, 0.02), (2414, 0.025), (3621, 0.03), (4828, 0.035), (6035, 0.04), (7242, 0.045), (8449, 0.048), (float("inf"), 0.0495)],
-        MFS: [(1207, 0.02), (2414, 0.025), (3621, 0.03), (4828, 0.035), (6035, 0.04), (7242, 0.045), (8449, 0.048), (float("inf"), 0.0495)],
-        HOH: [(1207, 0.02), (2414, 0.025), (3621, 0.03), (4828, 0.035), (6035, 0.04), (7242, 0.045), (8449, 0.048), (float("inf"), 0.0495)],
-    }, "standard_deduction": {SINGLE: 14600, MFJ: 29200, MFS: 14600, HOH: 21900}, "personal_exemption": 0},
-    "MT": {"name": "Montana", "type": "progressive", "brackets": {
-        SINGLE: [(20500, 0.047), (float("inf"), 0.059)],
-        MFJ: [(41000, 0.047), (float("inf"), 0.059)],
-        MFS: [(20500, 0.047), (float("inf"), 0.059)],
-        HOH: [(20500, 0.047), (float("inf"), 0.059)],
-    }, "standard_deduction": {SINGLE: 14600, MFJ: 29200, MFS: 14600, HOH: 21900}, "personal_exemption": 0, "notes": "Reduced from 6.75%"},
-    "NE": {"name": "Nebraska", "type": "progressive", "brackets": {
-        SINGLE: [(3700, 0.0246), (22170, 0.0351), (35730, 0.0501), (float("inf"), 0.052)],
-        MFJ: [(7390, 0.0246), (44350, 0.0351), (71460, 0.0501), (float("inf"), 0.052)],
-        MFS: [(3700, 0.0246), (22170, 0.0351), (35730, 0.0501), (float("inf"), 0.052)],
-        HOH: [(7390, 0.0246), (44350, 0.0351), (71460, 0.0501), (float("inf"), 0.052)],
-    }, "standard_deduction": {SINGLE: 8300, MFJ: 16600, MFS: 8300, HOH: 12500}, "personal_exemption": 0},
-    "NV": {"name": "Nevada", "type": "none", "brackets": {}, "standard_deduction": {}, "personal_exemption": 0, "notes": "No state income tax"},
-    "NH": {"name": "New Hampshire", "type": "none", "brackets": {}, "standard_deduction": {}, "personal_exemption": 0, "notes": "No tax on wages (interest/dividends tax repealed 2025)"},
-    "NJ": {"name": "New Jersey", "type": "progressive", "brackets": {
-        SINGLE: [(20000, 0.014), (35000, 0.0175), (40000, 0.035), (75000, 0.05525), (500000, 0.0637), (1000000, 0.0897), (float("inf"), 0.1075)],
-        MFJ: [(20000, 0.014), (35000, 0.0175), (40000, 0.035), (75000, 0.05525), (500000, 0.0637), (1000000, 0.0897), (float("inf"), 0.1075)],
-        MFS: [(20000, 0.014), (35000, 0.0175), (40000, 0.035), (75000, 0.05525), (500000, 0.0637), (1000000, 0.0897), (float("inf"), 0.1075)],
-        HOH: [(20000, 0.014), (35000, 0.0175), (40000, 0.035), (75000, 0.05525), (500000, 0.0637), (1000000, 0.0897), (float("inf"), 0.1075)],
-    }, "standard_deduction": {SINGLE: 0, MFJ: 0, MFS: 0, HOH: 0}, "personal_exemption": 1000},
-    "NM": {"name": "New Mexico", "type": "progressive", "brackets": {
-        SINGLE: [(5500, 0.017), (11000, 0.032), (16000, 0.047), (210000, 0.049), (float("inf"), 0.059)],
-        MFJ: [(8000, 0.017), (16000, 0.032), (24000, 0.047), (315000, 0.049), (float("inf"), 0.059)],
-        MFS: [(5500, 0.017), (11000, 0.032), (16000, 0.047), (210000, 0.049), (float("inf"), 0.059)],
-        HOH: [(8000, 0.017), (16000, 0.032), (24000, 0.047), (315000, 0.049), (float("inf"), 0.059)],
-    }, "standard_deduction": {SINGLE: 14600, MFJ: 29200, MFS: 14600, HOH: 21900}, "personal_exemption": 0},
-    "NY": {"name": "New York", "type": "progressive", "brackets": {
-        SINGLE: [(8500, 0.04), (11700, 0.045), (13900, 0.0525), (80650, 0.055), (215400, 0.06), (1077550, 0.0685), (5000000, 0.0965), (25000000, 0.103), (float("inf"), 0.109)],
-        MFJ: [(17150, 0.04), (23600, 0.045), (27900, 0.0525), (161550, 0.055), (323200, 0.06), (2155350, 0.0685), (5000000, 0.0965), (25000000, 0.103), (float("inf"), 0.109)],
-        MFS: [(8500, 0.04), (11700, 0.045), (13900, 0.0525), (80650, 0.055), (215400, 0.06), (1077550, 0.0685), (5000000, 0.0965), (25000000, 0.103), (float("inf"), 0.109)],
-        HOH: [(12800, 0.04), (17650, 0.045), (20900, 0.0525), (107650, 0.055), (269300, 0.06), (1616450, 0.0685), (5000000, 0.0965), (25000000, 0.103), (float("inf"), 0.109)],
-    }, "standard_deduction": {SINGLE: 8000, MFJ: 16050, MFS: 8000, HOH: 11200}, "personal_exemption": 0},
-    "NC": {"name": "North Carolina", "type": "flat", "flat_rate": 0.045, "brackets": {}, "standard_deduction": {SINGLE: 12750, MFJ: 25500, MFS: 12750, HOH: 19125}, "personal_exemption": 0, "notes": "Reduced from 4.75%"},
-    "ND": {"name": "North Dakota", "type": "progressive", "brackets": {
-        SINGLE: [(44725, 0.0195), (109450, 0.025), (float("inf"), 0.025)],
-        MFJ: [(74750, 0.0195), (182400, 0.025), (float("inf"), 0.025)],
-        MFS: [(37375, 0.0195), (91200, 0.025), (float("inf"), 0.025)],
-        HOH: [(59650, 0.0195), (146450, 0.025), (float("inf"), 0.025)],
-    }, "standard_deduction": {SINGLE: 14600, MFJ: 29200, MFS: 14600, HOH: 21900}, "personal_exemption": 0},
-    "OH": {"name": "Ohio", "type": "progressive", "brackets": {
-        SINGLE: [(26050, 0.0275), (46100, 0.035), (92150, 0.0375), (115300, 0.0375), (float("inf"), 0.035)],
-        MFJ: [(26050, 0.0275), (46100, 0.035), (92150, 0.0375), (115300, 0.0375), (float("inf"), 0.035)],
-        MFS: [(26050, 0.0275), (46100, 0.035), (92150, 0.0375), (115300, 0.0375), (float("inf"), 0.035)],
-        HOH: [(26050, 0.0275), (46100, 0.035), (92150, 0.0375), (115300, 0.0375), (float("inf"), 0.035)],
-    }, "standard_deduction": {SINGLE: 0, MFJ: 0, MFS: 0, HOH: 0}, "personal_exemption": 0, "notes": "Deduction for AGI"},
-    "OK": {"name": "Oklahoma", "type": "progressive", "brackets": {
-        SINGLE: [(1000, 0.0025), (2500, 0.0075), (3750, 0.0175), (4900, 0.0275), (7200, 0.0375), (float("inf"), 0.0475)],
-        MFJ: [(2000, 0.0025), (5000, 0.0075), (7500, 0.0175), (9800, 0.0275), (12200, 0.0375), (float("inf"), 0.0475)],
-        MFS: [(1000, 0.0025), (2500, 0.0075), (3750, 0.0175), (4900, 0.0275), (7200, 0.0375), (float("inf"), 0.0475)],
-        HOH: [(2000, 0.0025), (5000, 0.0075), (7500, 0.0175), (9800, 0.0275), (12200, 0.0375), (float("inf"), 0.0475)],
-    }, "standard_deduction": {SINGLE: 6350, MFJ: 12700, MFS: 6350, HOH: 9350}, "personal_exemption": 0},
-    "OR": {"name": "Oregon", "type": "progressive", "brackets": {
-        SINGLE: [(4300, 0.0475), (10750, 0.0675), (125000, 0.0875), (float("inf"), 0.099)],
-        MFJ: [(8600, 0.0475), (21500, 0.0675), (250000, 0.0875), (float("inf"), 0.099)],
-        MFS: [(4300, 0.0475), (10750, 0.0675), (125000, 0.0875), (float("inf"), 0.099)],
-        HOH: [(6450, 0.0475), (16150, 0.0675), (125000, 0.0875), (float("inf"), 0.099)],
-    }, "standard_deduction": {SINGLE: 2745, MFJ: 5495, MFS: 2745, HOH: 4420}, "personal_exemption": 0, "notes": "No sales tax"},
-    "PA": {"name": "Pennsylvania", "type": "flat", "flat_rate": 0.0307, "brackets": {}, "standard_deduction": {SINGLE: 0, MFJ: 0, MFS: 0, HOH: 0}, "personal_exemption": 0, "notes": "Local tax additional"},
-    "RI": {"name": "Rhode Island", "type": "progressive", "brackets": {
-        SINGLE: [(75000, 0.0375), (172500, 0.0475), (float("inf"), 0.0599)],
-        MFJ: [(75000, 0.0375), (172500, 0.0475), (float("inf"), 0.0599)],
-        MFS: [(75000, 0.0375), (172500, 0.0475), (float("inf"), 0.0599)],
-        HOH: [(75000, 0.0375), (172500, 0.0475), (float("inf"), 0.0599)],
-    }, "standard_deduction": {SINGLE: 10550, MFJ: 21150, MFS: 10550, HOH: 15825}, "personal_exemption": 0},
-    "SC": {"name": "South Carolina", "type": "progressive", "brackets": {
-        SINGLE: [(3460, 0.0), (17330, 0.03), (float("inf"), 0.063)],
-        MFJ: [(3460, 0.0), (17330, 0.03), (float("inf"), 0.063)],
-        MFS: [(3460, 0.0), (17330, 0.03), (float("inf"), 0.063)],
-        HOH: [(3460, 0.0), (17330, 0.03), (float("inf"), 0.063)],
-    }, "standard_deduction": {SINGLE: 14600, MFJ: 29200, MFS: 14600, HOH: 21900}, "personal_exemption": 0, "notes": "0% on first $3,460"},
-    "SD": {"name": "South Dakota", "type": "none", "brackets": {}, "standard_deduction": {}, "personal_exemption": 0, "notes": "No state income tax"},
-    "TN": {"name": "Tennessee", "type": "none", "brackets": {}, "standard_deduction": {}, "personal_exemption": 0, "notes": "No state income tax (interest/dividends tax repealed 2021)"},
-    "TX": {"name": "Texas", "type": "none", "brackets": {}, "standard_deduction": {}, "personal_exemption": 0, "notes": "No state income tax"},
-    "UT": {"name": "Utah", "type": "flat", "flat_rate": 0.0455, "brackets": {}, "standard_deduction": {SINGLE: 0, MFJ: 0, MFS: 0, HOH: 0}, "personal_exemption": 2083, "notes": "Nonrefundable credit"},
-    "VT": {"name": "Vermont", "type": "progressive", "brackets": {
-        SINGLE: [(45400, 0.0335), (110050, 0.066), (229550, 0.076), (float("inf"), 0.0875)],
-        MFJ: [(75850, 0.0335), (183400, 0.066), (279450, 0.076), (float("inf"), 0.0875)],
-        MFS: [(37925, 0.0335), (91700, 0.066), (139725, 0.076), (float("inf"), 0.0875)],
-        HOH: [(63800, 0.0335), (164000, 0.066), (249600, 0.076), (float("inf"), 0.0875)],
-    }, "standard_deduction": {SINGLE: 7000, MFJ: 14050, MFS: 7000, HOH: 10500}, "personal_exemption": 5100},
-    "VA": {"name": "Virginia", "type": "progressive", "brackets": {
-        SINGLE: [(3000, 0.02), (5000, 0.03), (17000, 0.05), (float("inf"), 0.0575)],
-        MFJ: [(3000, 0.02), (5000, 0.03), (17000, 0.05), (float("inf"), 0.0575)],
-        MFS: [(3000, 0.02), (5000, 0.03), (17000, 0.05), (float("inf"), 0.0575)],
-        HOH: [(3000, 0.02), (5000, 0.03), (17000, 0.05), (float("inf"), 0.0575)],
-    }, "standard_deduction": {SINGLE: 8000, MFJ: 16000, MFS: 8000, HOH: 8000}, "personal_exemption": 930},
-    "WA": {"name": "Washington", "type": "none", "brackets": {}, "standard_deduction": {}, "personal_exemption": 0, "notes": "No state income tax (capital gains tax on high earners)"},
-    "WV": {"name": "West Virginia", "type": "progressive", "brackets": {
-        SINGLE: [(10000, 0.0222), (25000, 0.0296), (40000, 0.0333), (60000, 0.0444), (float("inf"), 0.0492)],
-        MFJ: [(10000, 0.0222), (25000, 0.0296), (40000, 0.0333), (60000, 0.0444), (float("inf"), 0.0492)],
-        MFS: [(10000, 0.0222), (25000, 0.0296), (40000, 0.0333), (60000, 0.0444), (float("inf"), 0.0492)],
-        HOH: [(10000, 0.0222), (25000, 0.0296), (40000, 0.0333), (60000, 0.0444), (float("inf"), 0.0492)],
-    }, "standard_deduction": {SINGLE: 0, MFJ: 0, MFS: 0, HOH: 0}, "personal_exemption": 2000, "notes": "Reduced from 5.12%"},
-    "WI": {"name": "Wisconsin", "type": "progressive", "brackets": {
-        SINGLE: [(14320, 0.035), (28640, 0.044), (315310, 0.053), (float("inf"), 0.0765)],
-        MFJ: [(19090, 0.035), (38190, 0.044), (420420, 0.053), (float("inf"), 0.0765)],
-        MFS: [(9550, 0.035), (19090, 0.044), (210210, 0.053), (float("inf"), 0.0765)],
-        HOH: [(14320, 0.035), (28640, 0.044), (315310, 0.053), (float("inf"), 0.0765)],
-    }, "standard_deduction": {SINGLE: 13230, MFJ: 24490, MFS: 12260, HOH: 17820}, "personal_exemption": 0},
-    "WY": {"name": "Wyoming", "type": "none", "brackets": {}, "standard_deduction": {}, "personal_exemption": 0, "notes": "No state income tax"},
-    "DC": {"name": "District of Columbia", "type": "progressive", "brackets": {
-        SINGLE: [(10000, 0.04), (40000, 0.06), (60000, 0.065), (250000, 0.085), (500000, 0.0925), (1000000, 0.1075), (float("inf"), 0.1075)],
-        MFJ: [(10000, 0.04), (40000, 0.06), (60000, 0.065), (250000, 0.085), (500000, 0.0925), (1000000, 0.1075), (float("inf"), 0.1075)],
-        MFS: [(10000, 0.04), (40000, 0.06), (60000, 0.065), (250000, 0.085), (500000, 0.0925), (1000000, 0.1075), (float("inf"), 0.1075)],
-        HOH: [(10000, 0.04), (40000, 0.06), (60000, 0.065), (250000, 0.085), (500000, 0.0925), (1000000, 0.1075), (float("inf"), 0.1075)],
-    }, "standard_deduction": {SINGLE: 14600, MFJ: 29200, MFS: 14600, HOH: 21900}, "personal_exemption": 0},
+
+def _marginal(rows):
+    """[(over, rate)] marginal brackets -> [(over, tax at that amount, rate)]."""
+    out, tax = [], 0.0
+    for i, (over, rate) in enumerate(rows):
+        if i:
+            prev_over, prev_rate = rows[i - 1]
+            tax += (over - prev_over) * prev_rate
+        out.append((over, round(tax, 2), rate))
+    return out
+
+
+def _flat(rate, over=0):
+    return [(0, 0.0, 0.0), (over, 0.0, rate)] if over else [(0, 0.0, rate)]
+
+
+def _by_status(single, mfj, mfs=None, hoh=None):
+    return {SINGLE: single, MFJ: mfj, MFS: single if mfs is None else mfs, HOH: single if hoh is None else hoh}
+
+
+def _sd(single, mfj, mfs=None, hoh=None):
+    """Standard deduction by status; a state on the federal amounts gets the federal head of household amount."""
+    if hoh is None:
+        hoh = 22500 if single == 15000 else single
+    return _by_status(single, mfj, mfs, hoh)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Verified against the state's own 2025 instructions
+# ---------------------------------------------------------------------------------------------------------------------
+
+CA_X = [(0, 0.00, .01), (11079, 110.79, .02), (26264, 414.49, .04), (41452, 1022.01, .06), (57542, 1987.41, .08),
+        (72724, 3201.97, .093), (371479, 30986.19, .103), (445771, 38638.27, .113), (742953, 72219.84, .123)]
+CA_Y = [(0, 0.00, .01), (22158, 221.58, .02), (52528, 828.98, .04), (82904, 2044.02, .06), (115084, 3974.82, .08),
+        (145448, 6403.94, .093), (742958, 61972.37, .103), (891542, 77276.52, .113), (1485906, 144439.65, .123)]
+CA_Z = [(0, 0.00, .01), (22173, 221.73, .02), (52530, 828.87, .04), (67716, 1436.31, .06), (83805, 2401.65, .08),
+        (98990, 3616.45, .093), (505208, 41394.72, .103), (606251, 51802.15, .113), (1010417, 97472.91, .123)]
+
+NY_SINGLE = [(0, 0, .04), (8500, 340, .045), (11700, 484, .0525), (13900, 600, .055), (80650, 4271, .06),
+             (215400, 12356, .0685), (1077550, 71413, .0965), (5000000, 449929, .103), (25000000, 2509929, .109)]
+NY_MFJ = [(0, 0, .04), (17150, 686, .045), (23600, 976, .0525), (27900, 1202, .055), (161550, 8553, .06),
+          (323200, 18252, .0685), (2155350, 143754, .0965), (5000000, 418263, .103), (25000000, 2478263, .109)]
+NY_HOH = [(0, 0, .04), (12800, 512, .045), (17650, 730, .0525), (20900, 901, .055), (107650, 5672, .06),
+          (269300, 15371, .0685), (1616450, 107651, .0965), (5000000, 434163, .103), (25000000, 2494163, .109)]
+
+
+def _nj(rows):
+    """NJ prints 'multiply by the rate, subtract'; the tax at each threshold is over * rate - subtract."""
+    return [(over, round(over * rate - subtract, 2), rate) for over, rate, subtract in rows]
+
+
+NJ_A = _nj([(0, .014, 0), (20000, .0175, 70), (35000, .035, 682.50), (40000, .05525, 1492.50),
+            (75000, .0637, 2126.25), (500000, .0897, 15126.25), (1000000, .1075, 32926.25)])
+NJ_B = _nj([(0, .014, 0), (20000, .0175, 70), (50000, .0245, 420), (70000, .035, 1154.50), (80000, .05525, 2775),
+            (150000, .0637, 4042.50), (500000, .0897, 17042.50), (1000000, .1075, 34842.50)])
+
+VERIFIED = {
+    "CA": {"name": "California", "base": "federal_agi", "itemized": True,
+           "schedule": {SINGLE: CA_X, MFS: CA_X, MFJ: CA_Y, HOH: CA_Z},
+           "standard_deduction": _by_status(5706, 11412, 5706, 11412),
+           "exemption_credit": _by_status(153, 306, 153, 153), "dependent_credit": 475,
+           "surtax": [(1000000, .01, "Behavioral health services tax, 1% of taxable income over $1,000,000")],
+           "source": "FTB 2025 Form 540 booklet: 2025 California Tax Rate Schedules (page 75), standard deduction "
+                     "(line 18), exemption credits $153 / $306 and $475 per dependent (line 7, 10)",
+           "not_modelled": ["Exemption credits phase out at high federal AGI",
+                            "California adjustments (Schedule CA), including no deduction for state income tax "
+                            "when itemizing"]},
+    "NY": {"name": "New York", "base": "federal_agi", "itemized": True,
+           "schedule": {SINGLE: NY_SINGLE, MFS: NY_SINGLE, MFJ: NY_MFJ, HOH: NY_HOH},
+           "standard_deduction": _by_status(8000, 16050, 8000, 11200), "dependent_exemption": 1000,
+           "source": "NY 2025 IT-201-I: New York State tax rate schedule (page 33), standard deduction (line 34), "
+                     "dependent exemption $1,000 (line 36)",
+           "not_modelled": ["The recapture worksheets for New York AGI over $107,650 (the tax is understated there)",
+                            "New York City and Yonkers income tax", "New York additions and subtractions"]},
+    "IL": {"name": "Illinois", "base": "federal_agi", "itemized": False, "schedule": _flat(.0495),
+           "standard_deduction": _by_status(0, 0), "exemption": _by_status(2850, 5700), "dependent_exemption": 2850,
+           "exemption_agi_limit": _by_status(250000, 500000),
+           "source": "IL 2025 IL-1040 instructions: rate 4.95%, exemption $2,850 each, none above federal AGI "
+                     "$250,000 ($500,000 joint)",
+           "not_modelled": ["Illinois subtractions (retirement income, Social Security)",
+                            "The additional $1,000 exemption for 65 or older or blind"]},
+    "PA": {"name": "Pennsylvania", "base": "own", "itemized": False, "schedule": _flat(.0307),
+           "standard_deduction": _by_status(0, 0),
+           "source": "PA 2025 PA-40 instructions: rate 3.07%, no standard deduction or exemptions",
+           "not_modelled": ["Pennsylvania's eight classes of income: retirement income, Social Security and "
+                            "unemployment are not taxed, 401(k) deferrals are; federal AGI stands in",
+                            "Local earned income tax"]},
+    "NC": {"name": "North Carolina", "base": "federal_agi", "itemized": True, "schedule": _flat(.0425),
+           "standard_deduction": _by_status(12750, 25500, 12750, 19125),
+           "source": "NC 2025 D-401 instructions: rate 4.25%, standard deduction $12,750 / $25,500 / $19,125",
+           "not_modelled": ["North Carolina itemized deductions differ from federal (mortgage and property tax "
+                            "capped at $20,000 together, charitable, medical); federal itemized stand in",
+                            "Child deduction"]},
+    "GA": {"name": "Georgia", "base": "federal_agi", "itemized": True, "schedule": _flat(.0519),
+           "standard_deduction": _by_status(12000, 24000, 12000, 12000), "dependent_exemption": 4000,
+           "source": "GA 2025 IT-511 booklet: rate 5.19% (HB 111), standard deduction $12,000 / $24,000 (head of "
+                     "household and separate $12,000), dependent exemption $4,000",
+           "not_modelled": ["Retirement income exclusion", "Georgia additions and subtractions"]},
+    "MI": {"name": "Michigan", "base": "federal_agi", "itemized": False, "schedule": _flat(.0425),
+           "standard_deduction": _by_status(0, 0), "exemption": _by_status(5800, 11600), "dependent_exemption": 5800,
+           "source": "MI 2025 MI-1040 instructions: rate 4.25%, personal exemption $5,800 each",
+           "not_modelled": ["Retirement and pension subtraction", "City income tax (Detroit and others)"]},
+    "OH": {"name": "Ohio", "base": "federal_agi", "itemized": False,
+           "schedule": [(0, 0.0, 0.0), (26050, 342.00, .0275), (100000, 2394.32, .03125)],
+           "standard_deduction": _by_status(0, 0),
+           "exemption_by_agi": [(40000, 2400), (80000, 2150), (749999, 1900), (INF, 0)],
+           "source": "OH 2025 IT 1040 booklet: nonbusiness income tax brackets (page 18, as printed: $342 plus "
+                     "2.75% over $26,050; $2,394.32 plus 3.125% over $100,000) and exemption by modified AGI "
+                     "(page 17)",
+           "not_modelled": ["Business income deduction and 3% rate on business income", "Joint filing credit, "
+                            "exemption credit and other Ohio credits", "School district income tax"]},
+    "NJ": {"name": "New Jersey", "base": "own", "itemized": False,
+           "schedule": {SINGLE: NJ_A, MFS: NJ_A, MFJ: NJ_B, HOH: NJ_B},
+           "standard_deduction": _by_status(0, 0), "exemption": _by_status(1000, 2000), "dependent_exemption": 1500,
+           "source": "NJ 2025 NJ-1040 instructions: Tax Rate Schedules, Tables A and B (page 63), exemptions $1,000 "
+                     "each, $1,500 per dependent",
+           "not_modelled": ["New Jersey gross income differs from federal AGI (no deduction for 401(k) "
+                            "contributions outside 401(k) plans, pension exclusion); federal AGI stands in",
+                            "Property tax deduction or credit", "Age 65, blind and college student exemptions"]},
+    "VA": {"name": "Virginia", "base": "federal_agi", "itemized": True,
+           "schedule": [(0, 0, .02), (3000, 60, .03), (5000, 120, .05), (17000, 720, .0575)],
+           "standard_deduction": _by_status(8750, 17500, 8750, 8750),
+           "exemption": _by_status(930, 1860), "dependent_exemption": 930,
+           "source": "VA 2025 Form 760 instructions: tax rate schedule (page 35: $720 plus 5.75% over $17,000), "
+                     "standard deduction $8,750 / $17,500, exemption $930 each",
+           "not_modelled": ["Age 65 and blind exemptions ($800 each)", "Age deduction and other subtractions"]},
+    "MA": {"name": "Massachusetts", "base": "own", "itemized": False, "schedule": _flat(.05),
+           "standard_deduction": _by_status(0, 0), "exemption": _by_status(4400, 8800, 4400, 6800),
+           "dependent_exemption": 1000,
+           "surtax": [(1083150, .04, "4% surtax on taxable income over $1,083,150")],
+           "source": "MA 2025 Form 1 instructions: Part B rate 5%, personal exemption $4,400 / $8,800 / $6,800 head "
+                     "of household, $1,000 per dependent, 4% surtax over $1,083,150",
+           "not_modelled": ["Short-term capital gains at 8.5% and collectibles at 12% (Part A / Part C)",
+                            "Massachusetts deductions (rent, commuter, Social Security and retirement "
+                            "contributions)"]},
+    "CO": {"name": "Colorado", "base": "federal_taxable_income", "itemized": False, "schedule": _flat(.044),
+           "standard_deduction": _by_status(0, 0),
+           "source": "CO 2025 Book 104: rate 4.4% (4.25% was for 2024 only), line 1 is federal taxable income",
+           "not_modelled": ["Colorado additions (state income tax deducted federally above the limit) and "
+                            "subtractions (pension, Social Security)"]},
 }
+
+NO_INCOME_TAX = {
+    "AK": ("Alaska", "No state income tax"),
+    "FL": ("Florida", "No state income tax"),
+    "NV": ("Nevada", "No state income tax"),
+    "NH": ("New Hampshire", "No tax on wages; the interest and dividends tax was repealed from 2025"),
+    "SD": ("South Dakota", "No state income tax"),
+    "TN": ("Tennessee", "No state income tax (interest and dividends tax repealed from 2021)"),
+    "TX": ("Texas", "No state income tax"),
+    "WA": ("Washington", "No tax on wages; Washington's capital gains excise tax (7% over $270,000 of long-term "
+                         "gains, 9.9% over $1,000,000 from 2025) is not computed"),
+    "WY": ("Wyoming", "No state income tax"),
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Estimates: Tax Foundation 2025 table (single, joint), head of household and separate on the single figures unless
+# noted; known 2025 changes after 1 January applied where the rate is certain
+# ---------------------------------------------------------------------------------------------------------------------
+
+ESTIMATES = {
+    "AL": {"name": "Alabama", "base": "own", "itemized": True,
+           "schedule": {SINGLE: _marginal([(0, .02), (500, .04), (3000, .05)]),
+                        MFJ: _marginal([(0, .02), (1000, .04), (6000, .05)])},
+           "standard_deduction": _sd(3000, 8500, 4250, 5200), "exemption": _by_status(1500, 3000, 1500, 3000),
+           "dependent_exemption": 1000,
+           "notes": ["Alabama allows a deduction for federal income tax paid; it is not taken here, so the tax is "
+                     "overstated", "The standard deduction and dependent exemption phase down with income"]},
+    "AZ": {"name": "Arizona", "base": "federal_agi", "itemized": True, "schedule": _flat(.025),
+           "standard_deduction": _sd(15000, 30000), "dependent_credit": 100, "notes": [FEDERAL_SD_NOTE]},
+    "AR": {"name": "Arkansas", "base": "own", "itemized": True,
+           "schedule": _marginal([(0, .02), (4500, .039)]), "standard_deduction": _sd(2410, 4820),
+           "exemption_credit": _by_status(29, 58), "dependent_credit": 29,
+           "notes": ["Arkansas's low-income tax tables are not applied"]},
+    "CT": {"name": "Connecticut", "base": "federal_agi", "itemized": False,
+           "schedule": {SINGLE: _marginal([(0, .02), (10000, .045), (50000, .055), (100000, .06), (200000, .065),
+                                           (250000, .069), (500000, .0699)]),
+                        MFJ: _marginal([(0, .02), (20000, .045), (100000, .055), (200000, .06), (400000, .065),
+                                        (500000, .069), (1000000, .0699)])},
+           "standard_deduction": _by_status(0, 0), "exemption": _by_status(15000, 24000, 12000, 19000),
+           "notes": ["The personal exemption phases out with income, and the 2% rate phase-out and benefit "
+                     "recapture are not applied"]},
+    "DE": {"name": "Delaware", "base": "federal_agi", "itemized": True,
+           "schedule": _marginal([(0, 0.0), (2000, .022), (5000, .039), (10000, .048), (20000, .052),
+                                  (25000, .0555), (60000, .066)]),
+           "standard_deduction": _sd(3250, 6500), "exemption_credit": _by_status(110, 220), "dependent_credit": 110},
+    "HI": {"name": "Hawaii", "base": "federal_agi", "itemized": True,
+           "schedule": {SINGLE: _marginal([(0, .014), (9600, .032), (14400, .055), (19200, .064), (24000, .068),
+                                           (36000, .072), (48000, .076), (125000, .079), (175000, .0825),
+                                           (225000, .09), (275000, .10), (325000, .11)]),
+                        MFJ: _marginal([(0, .014), (19200, .032), (28800, .055), (38400, .064), (48000, .068),
+                                        (72000, .072), (96000, .076), (250000, .079), (350000, .0825),
+                                        (450000, .09), (550000, .10), (650000, .11)])},
+           "standard_deduction": _sd(4400, 8800), "exemption": _by_status(1144, 2288), "dependent_exemption": 1144},
+    "ID": {"name": "Idaho", "base": "federal_agi", "itemized": True,
+           "schedule": {SINGLE: _flat(.053, 4673), MFJ: _flat(.053, 9346)},
+           "standard_deduction": _sd(15000, 30000),
+           "notes": ["Rate 5.3% from H.B. 40 (2025, retroactive to 1 January 2025); the zero-rate amount is the "
+                     "Tax Foundation's", FEDERAL_SD_NOTE]},
+    "IN": {"name": "Indiana", "base": "federal_agi", "itemized": False, "schedule": _flat(.03),
+           "standard_deduction": _by_status(0, 0), "exemption": _by_status(1000, 2000), "dependent_exemption": 1000,
+           "notes": ["County income tax is not computed", "The additional $1,500 exemption for dependent children is "
+                     "not taken"]},
+    "IA": {"name": "Iowa", "base": "federal_taxable_income", "itemized": False, "schedule": _flat(.038),
+           "standard_deduction": _by_status(0, 0), "exemption_credit": _by_status(40, 80), "dependent_credit": 40,
+           "notes": ["From 2023 Iowa starts from federal taxable income; that is used here"]},
+    "KS": {"name": "Kansas", "base": "federal_agi", "itemized": True,
+           "schedule": {SINGLE: _marginal([(0, .052), (23000, .0558)]), MFJ: _marginal([(0, .052), (46000, .0558)])},
+           "standard_deduction": _sd(3605, 8240, 4120, 6180), "exemption": _by_status(9160, 18320, 9160, 9160),
+           "dependent_exemption": 2320},
+    "KY": {"name": "Kentucky", "base": "federal_agi", "itemized": True, "schedule": _flat(.04),
+           "standard_deduction": _sd(3270, 6540)},
+    "LA": {"name": "Louisiana", "base": "federal_agi", "itemized": False, "schedule": _flat(.03),
+           "standard_deduction": _sd(12500, 25000)},
+    "ME": {"name": "Maine", "base": "federal_agi", "itemized": True,
+           "schedule": {SINGLE: _marginal([(0, .058), (26800, .0675), (63450, .0715)]),
+                        MFJ: _marginal([(0, .058), (53600, .0675), (126900, .0715)])},
+           "standard_deduction": _sd(15000, 30000), "exemption": _by_status(5150, 10300), "dependent_credit": 300,
+           "notes": [FEDERAL_SD_NOTE]},
+    "MD": {"name": "Maryland", "base": "federal_agi", "itemized": True,
+           "schedule": {SINGLE: _marginal([(0, .02), (1000, .03), (2000, .04), (3000, .0475), (100000, .05),
+                                           (125000, .0525), (150000, .055), (250000, .0575)]),
+                        MFJ: _marginal([(0, .02), (1000, .03), (2000, .04), (3000, .0475), (150000, .05),
+                                        (175000, .0525), (225000, .055), (300000, .0575)])},
+           "standard_deduction": _sd(2700, 5450), "exemption": _by_status(3200, 6400), "dependent_exemption": 3200,
+           "notes": ["County income tax (2.25% to 3.3%) is not computed",
+                     "Maryland added 6.25% and 6.5% brackets for high incomes in 2025, retroactive to 1 January "
+                     "2025; they are not loaded, so high-income tax is understated"]},
+    "MN": {"name": "Minnesota", "base": "federal_agi", "itemized": True,
+           "schedule": {SINGLE: _marginal([(0, .0535), (32570, .068), (106990, .0785), (198630, .0985)]),
+                        MFJ: _marginal([(0, .0535), (47620, .068), (189180, .0785), (330410, .0985)])},
+           "standard_deduction": _sd(14950, 29900), "dependent_exemption": 5200},
+    "MS": {"name": "Mississippi", "base": "own", "itemized": True, "schedule": _flat(.044, 10000),
+           "standard_deduction": _sd(2300, 4600, 2300, 3400), "exemption": _by_status(6000, 12000, 6000, 9500),
+           "dependent_exemption": 1500},
+    "MO": {"name": "Missouri", "base": "federal_agi", "itemized": True,
+           "schedule": _marginal([(0, 0.0), (1313, .02), (2626, .025), (3939, .03), (5252, .035), (6565, .04),
+                                  (7878, .045), (9191, .047)]),
+           "standard_deduction": _sd(15000, 30000),
+           "notes": [FEDERAL_SD_NOTE, "Missouri's deduction for part of federal income tax is not taken"]},
+    "MT": {"name": "Montana", "base": "federal_taxable_income", "itemized": False,
+           "schedule": {SINGLE: _marginal([(0, .047), (21100, .059)]), MFJ: _marginal([(0, .047), (42200, .059)])},
+           "standard_deduction": _by_status(0, 0),
+           "notes": ["From 2024 Montana starts from federal taxable income"]},
+    "NE": {"name": "Nebraska", "base": "federal_agi", "itemized": True,
+           "schedule": {SINGLE: _marginal([(0, .0246), (4030, .0351), (24120, .0501), (38870, .052)]),
+                        MFJ: _marginal([(0, .0246), (8040, .0351), (48250, .0501), (77730, .052)])},
+           "standard_deduction": _sd(8600, 17200), "exemption_credit": _by_status(171, 342),
+           "dependent_credit": 171},
+    "NM": {"name": "New Mexico", "base": "federal_agi", "itemized": True,
+           "schedule": {SINGLE: _marginal([(0, .015), (5500, .032), (16500, .043), (33500, .047), (66500, .049),
+                                           (210000, .059)]),
+                        MFJ: _marginal([(0, .015), (8000, .032), (25000, .043), (50000, .047), (100000, .049),
+                                        (315000, .059)])},
+           "standard_deduction": _sd(15000, 30000), "dependent_exemption": 4000, "notes": [FEDERAL_SD_NOTE]},
+    "ND": {"name": "North Dakota", "base": "federal_taxable_income", "itemized": False,
+           "schedule": {SINGLE: _marginal([(0, 0.0), (48475, .0195), (244825, .025)]),
+                        MFJ: _marginal([(0, 0.0), (80975, .0195), (298075, .025)])},
+           "standard_deduction": _by_status(0, 0)},
+    "OK": {"name": "Oklahoma", "base": "federal_agi", "itemized": True,
+           "schedule": {SINGLE: _marginal([(0, .0025), (1000, .0075), (2500, .0175), (3750, .0275), (4900, .0375),
+                                           (7200, .0475)]),
+                        MFJ: _marginal([(0, .0025), (2000, .0075), (5000, .0175), (7500, .0275), (9800, .0375),
+                                        (14400, .0475)])},
+           "standard_deduction": _sd(6350, 12700, 6350, 9350), "exemption": _by_status(1000, 2000),
+           "dependent_exemption": 1000,
+           "notes": ["The 2025 law moving Oklahoma to three brackets with a 4.5% top rate applies from 2026"]},
+    "OR": {"name": "Oregon", "base": "federal_agi", "itemized": True,
+           "schedule": {SINGLE: _marginal([(0, .0475), (4400, .0675), (11050, .0875), (125000, .099)]),
+                        MFJ: _marginal([(0, .0475), (8800, .0675), (22100, .0875), (250000, .099)])},
+           "standard_deduction": _sd(2800, 5600), "exemption_credit": _by_status(250, 500),
+           "dependent_credit": 250,
+           "notes": ["Oregon's subtraction for federal income tax (up to about $8,500) is not taken, so the tax is "
+                     "overstated"]},
+    "RI": {"name": "Rhode Island", "base": "federal_agi", "itemized": True,
+           "schedule": _marginal([(0, .0375), (79900, .0475), (181650, .0599)]),
+           "standard_deduction": _sd(10900, 21800), "exemption": _by_status(5100, 10200),
+           "dependent_exemption": 5100},
+    "SC": {"name": "South Carolina", "base": "federal_taxable_income", "itemized": False,
+           "schedule": _marginal([(0, 0.0), (3560, .03), (17830, .062)]),
+           "standard_deduction": _by_status(0, 0), "dependent_exemption": 4790},
+    "UT": {"name": "Utah", "base": "federal_agi", "itemized": False, "schedule": _flat(.0455),
+           "standard_deduction": _by_status(0, 0), "exemption_credit": _by_status(900, 1800),
+           "notes": ["Utah's taxpayer credit (6% of federal deductions and $2,046 per dependent) phases out with "
+                     "income; a fixed credit is used"]},
+    "VT": {"name": "Vermont", "base": "federal_agi", "itemized": False,
+           "schedule": {SINGLE: _marginal([(0, .0335), (47900, .066), (116000, .076), (242000, .0875)]),
+                        MFJ: _marginal([(0, .0335), (79950, .066), (193300, .076), (294600, .0875)])},
+           "standard_deduction": _sd(7400, 14850), "exemption": _by_status(5100, 10200),
+           "dependent_exemption": 5100},
+    "WV": {"name": "West Virginia", "base": "federal_agi", "itemized": False,
+           "schedule": _marginal([(0, .0222), (10000, .0296), (25000, .0333), (40000, .0444), (60000, .0482)]),
+           "standard_deduction": _by_status(0, 0), "exemption": _by_status(2000, 4000), "dependent_exemption": 2000,
+           "notes": ["Rate cuts enacted during 2025 are not loaded"]},
+    "WI": {"name": "Wisconsin", "base": "federal_agi", "itemized": False,
+           "schedule": {SINGLE: _marginal([(0, .035), (14680, .044), (29370, .053), (323290, .0765)]),
+                        MFJ: _marginal([(0, .035), (19580, .044), (39150, .053), (431060, .0765)])},
+           "standard_deduction": _sd(13560, 25110), "exemption": _by_status(700, 1400),
+           "dependent_exemption": 700,
+           "notes": ["Wisconsin's sliding-scale standard deduction phases out with income; the maximum is used"]},
+    "DC": {"name": "District of Columbia", "base": "federal_agi", "itemized": True,
+           "schedule": _marginal([(0, .04), (10000, .06), (40000, .065), (60000, .085), (250000, .0925),
+                                  (500000, .0975), (1000000, .1075)]),
+           "standard_deduction": _sd(15000, 30000), "notes": [FEDERAL_SD_NOTE]},
+}
+
+
+def _schedule_for(entry: dict, status: str) -> list:
+    schedule = entry["schedule"]
+    if isinstance(schedule, list):
+        return schedule
+    return schedule.get(status) or schedule[SINGLE]
+
+
+def _legacy_brackets(rows: list) -> list:
+    return [(rows[i + 1][0] if i + 1 < len(rows) else INF, rate) for i, (_, _, rate) in enumerate(rows)]
+
+
+def _build() -> dict:
+    data: dict[str, dict] = {}
+    for code, (name, note) in NO_INCOME_TAX.items():
+        data[code] = {"name": name, "abbr": code, "type": "none", "brackets": {}, "standard_deduction": {},
+                      "personal_exemption": 0, "notes": note, "status": "verified", "base": "none",
+                      "source": "No individual income tax on wages", "not_modelled": []}
+    for status_label, table in (("verified", VERIFIED), ("estimate", ESTIMATES)):
+        for code, entry in table.items():
+            schedules = {s: _schedule_for(entry, s) for s in STATUSES}
+            flat = all(len([r for r in rows if r[2]]) == 1 for rows in schedules.values()) and \
+                len({r[2] for rows in schedules.values() for r in rows if r[2]}) == 1
+            rate = next(r[2] for r in schedules[SINGLE] if r[2])
+            exemption = entry.get("exemption", {}).get(SINGLE, 0)
+            if "exemption_by_agi" in entry:
+                exemption = entry["exemption_by_agi"][0][1]
+            data[code] = {
+                **entry, "abbr": code, "status": status_label, "schedules": schedules,
+                "type": "flat" if flat and not entry.get("surtax") else "progressive",
+                "flat_rate": rate if flat else None,
+                "brackets": {s: _legacy_brackets(rows) for s, rows in schedules.items()},
+                "personal_exemption": exemption,
+                "notes": "; ".join(entry.get("notes", [])),
+                "source": entry.get("source", TAX_FOUNDATION_2025),
+                "not_modelled": entry.get("not_modelled", []),
+            }
+    return dict(sorted(data.items(), key=lambda kv: (kv[0] == "DC", kv[1]["name"])))
+
+
+STATE_TAX_DATA = _build()
+
+STATUS_ALIASES = {"SINGLE": SINGLE, "MFJ": MFJ, "MFS": MFS, "HOH": HOH, "qualifying_surviving_spouse": MFJ,
+                  "QSS": MFJ, "qualifying_widow": MFJ}
+
+
+def _status(filing_status: str) -> str:
+    status = STATUS_ALIASES.get(filing_status, filing_status)
+    if status not in STATUSES:
+        status = STATUS_ALIASES.get(str(status).upper(), str(status).lower())
+    return status if status in STATUSES else SINGLE
 
 
 def get_state_info(state_code: str) -> dict | None:
     """Get tax info for a state."""
-    return STATE_TAX_DATA.get(state_code.upper())
+    return STATE_TAX_DATA.get((state_code or "").upper())
 
 
-def calculate_state_tax(state_code: str, taxable_income: float, filing_status: str, itemized_deductions: float = 0.0) -> dict:
-    """Calculate state income tax.
+def schedule_tax(rows: list, amount: float) -> float:
+    """Tax from a printed schedule: the tax at the row's threshold plus the rate on the excess."""
+    if amount <= 0:
+        return 0.0
+    over, base, rate = rows[0]
+    for row in rows:
+        if amount > row[0] or row[0] == 0:
+            over, base, rate = row
+    return base + (amount - over) * rate
 
-    Returns dict with: state, type, tax, brackets_used, notes
-    """
+
+def _exemptions(info: dict, status: str, dependents: int, agi: float) -> tuple[float, float]:
+    """(exemption deduction, exemption credit)."""
+    people = 2 if status == MFJ else 1
+    if "exemption_agi_limit" in info and agi > info["exemption_agi_limit"][status]:
+        return 0.0, 0.0
+    if "exemption_by_agi" in info:
+        each = next(amount for limit, amount in info["exemption_by_agi"] if agi <= limit)
+        deduction = each * (people + dependents)
+    else:
+        deduction = info.get("exemption", {}).get(status, 0) + info.get("dependent_exemption", 0) * dependents
+    credit = info.get("exemption_credit", {}).get(status, 0) + info.get("dependent_credit", 0) * dependents
+    return float(deduction), float(credit)
+
+
+def _compute(info: dict, code: str, start: float, status: str, dependents: int, itemized: float, agi: float,
+             tax_year: int) -> dict:
+    std = float(info.get("standard_deduction", {}).get(status, 0))
+    if info.get("itemized") and itemized > std:
+        deduction, deduction_type = float(itemized), "itemized"
+    else:
+        deduction, deduction_type = std, "standard"
+    exemption, exemption_credit = _exemptions(info, status, dependents, agi)
+    taxable = max(0.0, start - deduction - exemption)
+    rows = info["schedules"][status]
+    tax = schedule_tax(rows, taxable)
+    surtaxes = []
+    for over, rate, label in info.get("surtax", []):
+        if taxable > over:
+            amount = (taxable - over) * rate
+            tax += amount
+            surtaxes.append({"description": label, "amount": round(amount, 2)})
+    tax = max(0.0, tax - exemption_credit)
+    status_label = info["status"] if tax_year == FIGURES_YEAR else "estimate"
+    notes = list(info.get("not_modelled", [])) + [n for n in info["notes"].split("; ") if n]
+    if info["status"] == "estimate" and status in (HOH, MFS) and isinstance(info["schedule"], dict)             and status not in info["schedule"]:
+        notes.append(f"{status.replace('_', ' ').capitalize()} uses the single brackets")
+    if tax_year != FIGURES_YEAR:
+        notes.insert(0, f"{FIGURES_YEAR} state figures are used for {tax_year}")
+    result = {"state": code, "name": info["name"], "type": info["type"], "tax": round(tax, 2),
+              "taxable_income": round(taxable, 2), "standard_deduction": std,
+              "personal_exemption": info["personal_exemption"], "deduction_type": deduction_type,
+              "deduction_used": deduction, "exemptions": exemption, "exemption_credit": exemption_credit,
+              "surtaxes": surtaxes, "status": status_label, "source": info["source"], "figures_year": FIGURES_YEAR,
+              "notes": "; ".join(notes)}
+    if info["type"] == "flat":
+        result["rate"] = info["flat_rate"]
+    return result
+
+
+def _none(info: dict, code: str) -> dict:
+    return {"state": code, "name": info["name"], "type": "none", "tax": 0.0, "deduction_type": "none",
+            "deduction_used": 0.0, "notes": info.get("notes", "No state income tax"), "status": "verified",
+            "source": info["source"], "base": "none"}
+
+
+def calculate_state_tax(state_code: str, taxable_income: float, filing_status: str, itemized_deductions: float = 0.0,
+                        dependents: int = 0, tax_year: int = FIGURES_YEAR) -> dict:
+    """State tax on an amount taken as the state's starting income (the earlier interface; state_return() picks the
+    starting income for the state).
+
+    Returns dict with: state, type, tax, taxable_income, deduction_type, deduction_used, status, source, notes."""
     info = get_state_info(state_code)
     if not info:
         return {"state": state_code, "type": "unknown", "tax": 0.0, "error": "State not found"}
+    code = state_code.upper()
+    if info["type"] == "none":
+        return _none(info, code)
+    return _compute(info, code, float(taxable_income), _status(filing_status), dependents, itemized_deductions,
+                    float(taxable_income), tax_year)
 
-    # Normalize filing status
-    fs_map = {"SINGLE": "single", "MFJ": "married_filing_jointly", "MFS": "married_filing_separately",
-              "HOH": "head_of_household", "single": "single", "married_filing_jointly": "married_filing_jointly",
-              "married_filing_separately": "married_filing_separately", "head_of_household": "head_of_household"}
-    filing_status = fs_map.get(filing_status, filing_status.lower())
 
-    tax_type = info["type"]
-    if tax_type == "none":
-        return {"state": state_code, "name": info["name"], "type": "none", "tax": 0.0,
-                "deduction_type": "none", "deduction_used": 0.0, "notes": info.get("notes", "No state income tax")}
+BASE_LABELS = {"federal_agi": "federal adjusted gross income",
+               "federal_taxable_income": "federal taxable income",
+               "own": "the state's own income (federal adjusted gross income stands in)"}
 
-    # Apply deduction (itemized if provided and greater than standard, else standard)
-    std_ded = info.get("standard_deduction", {}).get(filing_status, 0)
-    if itemized_deductions > 0 and itemized_deductions > std_ded:
-        ded = itemized_deductions
-        ded_type = "itemized"
-    else:
-        ded = std_ded
-        ded_type = "standard"
-    state_taxable = max(0, taxable_income - ded)
 
-    # Apply personal exemption
-    exemption = info.get("personal_exemption", 0)
-    state_taxable = max(0, state_taxable - exemption)
-
-    if tax_type == "flat":
-        rate = info["flat_rate"]
-        tax = state_taxable * rate
-        return {"state": state_code, "name": info["name"], "type": "flat", "tax": round(tax, 2),
-                "rate": rate, "taxable_income": round(state_taxable, 2),
-                "standard_deduction": std_ded, "personal_exemption": exemption, "deduction_type": ded_type, "deduction_used": ded}
-
-    if tax_type == "progressive":
-        brackets = info["brackets"].get(filing_status, info["brackets"].get("single", []))
-        tax = 0.0
-        prev_limit = 0.0
-        for limit, rate in brackets:
-            if state_taxable <= prev_limit:
-                break
-            bracket_income = min(state_taxable, limit) - prev_limit
-            if bracket_income <= 0:
-                break
-            tax += bracket_income * rate
-            prev_limit = limit
-            if limit == float("inf"):
-                break
-
-        return {"state": state_code, "name": info["name"], "type": "progressive", "tax": round(tax, 2),
-                "taxable_income": round(state_taxable, 2),
-                "standard_deduction": std_ded, "personal_exemption": exemption,
-                "deduction_type": ded_type, "deduction_used": ded, "notes": info.get("notes", "")}
-
-    return {"state": state_code, "name": info["name"], "type": tax_type, "tax": 0.0, "error": "Unknown tax type"}
+def state_return(state_code: str, filing_status: str, agi: float, federal_taxable_income: float,
+                 dependents: int = 0, itemized_deductions: float = 0.0, tax_year: int = FIGURES_YEAR) -> dict:
+    """State tax from the state's own starting point: federal AGI for most states, federal taxable income for those
+    that start there (their federal deductions are already in it)."""
+    info = get_state_info(state_code)
+    if not info:
+        return {"state": state_code, "type": "unknown", "tax": 0.0, "error": "State not found"}
+    code = state_code.upper()
+    if info["type"] == "none":
+        return _none(info, code)
+    base = info["base"]
+    start = federal_taxable_income if base.startswith("federal_taxable_income") else agi
+    result = _compute(info, code, float(start), _status(filing_status), dependents,
+                      itemized_deductions if base in ("federal_agi", "own") else 0.0, float(agi), tax_year)
+    result.update({"base": base, "base_label": BASE_LABELS[base], "starting_income": round(float(start), 2)})
+    return result
 
 
 def get_all_states() -> list[dict]:
     """Get list of all states with basic info."""
-    return [{"code": code, "name": info["name"], "type": info["type"]} for code, info in STATE_TAX_DATA.items()]
+    return [{"code": code, "name": info["name"], "type": info["type"], "status": info["status"]}
+            for code, info in STATE_TAX_DATA.items()]
 
 
 def get_states_with_income_tax() -> list[str]:
@@ -307,3 +517,8 @@ def get_states_with_income_tax() -> list[str]:
 def get_states_without_income_tax() -> list[str]:
     """Get list of state codes with no income tax."""
     return [code for code, info in STATE_TAX_DATA.items() if info["type"] == "none"]
+
+
+def verified_states() -> list[str]:
+    """States whose 2025 figures were checked against the state's own 2025 instructions."""
+    return [code for code, info in STATE_TAX_DATA.items() if info["status"] == "verified"]

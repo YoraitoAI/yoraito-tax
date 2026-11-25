@@ -142,6 +142,7 @@ function render() {
       <div class="fig"><small>Total tax (line 24)</small><b>${money(t.total_tax)}</b></div>
       <div class="fig"><small>Payments (line 33)</small><b>${money(t.total_payments)}</b></div>
       <div class="fig"><small>Adjusted gross income</small><b>${money(t.agi)}</b></div>
+      ${r.state ? `<div class="fig" title="${esc(r.state.notes)}"><small>${esc(r.state.name)} tax <span class="chip ${r.state.status === "verified" ? "ok" : "warn"}">${esc(r.state.status)}</span></small><b>${money(r.state.tax)}</b></div>` : ""}
     </div>
     <div class="tabs">${[["documents", `Documents (${r.documents.length})`], ["form", "Form 1040"],
       ["tasks", `Tasks (${r.checks.length + r.questions.filter(q => q.answer == null).length})`], ["ask", "Ask Yoraito AI"], ["export", "Export"]]
