@@ -55,6 +55,9 @@ def ingest_batch(file_paths: list[str], taxpayer_id: str, year: int) -> list[dic
                 for item in items_from_document(data, returns[0], doc.id):
                     store.save_income_item(item)
                     income_created = True
+                from .ingest import deductions_from_document
+                for deduction in deductions_from_document(data, returns[0], doc.id):
+                    store.save_deduction(deduction)
 
             results.append({
                 "file": fp,

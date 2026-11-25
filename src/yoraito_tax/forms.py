@@ -232,9 +232,12 @@ SCHEDULE_FIELDS = {
 
 # Where an income item goes. Anything else is Schedule 1 "other income" (line 8z) and so line 8.
 ITEM_LINES = {"wages": "1a", "interest": "2b", "dividends": "3b", "qualified_dividends": "3a",
-              "retirement": "4b", "pension": "5b", "social_security": "6b", "capital_gains": "7a"}
-NOT_ON_THE_FORM = ("social_security_wages", "medicare_wages", "capital_gain_distributions")   # flow through other forms
-SCHEDULE_1_ITEM_LINES = {"self_employment": "3", "unemployment": "7"}   # 1099-NEC is Schedule C income
+              "retirement": "4b", "pension": "5b", "social_security": "6b", "capital_gains": "7a",
+              "tax_exempt_interest": "2a"}
+NOT_ON_THE_FORM = ("social_security_wages", "medicare_wages", "capital_gain_distributions",   # flow through other forms
+                   "short_term_gain", "long_term_gain")
+SCHEDULE_1_ITEM_LINES = {"self_employment": "3", "unemployment": "7",   # 1099-NEC is Schedule C income
+                         "rental": "5", "royalties": "5", "k1_ordinary_income": "5", "k1_rental": "5"}
 
 
 def dollars(amount) -> int:
@@ -288,7 +291,9 @@ def schedule_1(result: dict, income_items: list[dict], sch_c: dict | None = None
         nec = by_line.get("3", [])
         s.put("3", schedule_c + sum(i.get("amount", 0) for i in nec),
               (["Schedule C, line 31"] if schedule_c else []) + [_item_source(i) for i in nec])
-    s.put("5", result.get("rental_net", 0), "Schedule E, line 26")
+    line5 = by_line.get("5", [])
+    s.put("5", result.get("rental_net", 0) + sum(i.get("amount", 0) for i in line5),
+          ["Schedule E, line 26"] + [_item_source(i) for i in line5])
     s.put("7", sum(i.get("amount", 0) for i in by_line.get("7", [])), [_item_source(i) for i in by_line.get("7", [])])
     other = by_line.get("8z", [])
     s.put("8z", sum(i.get("amount", 0) for i in other), [_item_source(i) for i in other])
@@ -814,7 +819,7 @@ def form_8960(result: dict, f, sch_1: dict) -> dict | None:
     s = _Lines()
     s.put("1", f("2b"), "Form 1040, line 2b", rounded=True)
     s.put("2", f("3b"), "Form 1040, line 3b", rounded=True)
-    s.put("4a", sch_1["lines"].get("5", {}).get("amount", 0), "Schedule 1, line 5 (rental real estate)", rounded=True)
+    s.put("4a", result.get("rental_nii", result.get("rental_net", 0)), "Rents and royalties (Schedule E)")
     s.put("4c", s("4a") + s("4b"), "Lines 4a and 4b", rounded=True)
     s.put("5a", f("7a"), "Form 1040, line 7a", rounded=True)
     s.put("5d", s("5a") + s("5b") + s("5c"), "Lines 5a through 5c", rounded=True)
@@ -1068,13 +1073,16 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
     interest = sum(i.get("amount", 0) for i in by_line.get("2b", []))
     dividends = sum(i.get("amount", 0) for i in by_line.get("3b", []))
     sb = schedule_b(income_items) if max(interest, dividends) > SCHEDULE_B_LIMIT else None
-    for line in ("1a", "2b", "3a", "3b", "4b", "5b", "6b"):
+    for line in ("1a", "2a", "2b", "3a", "3b", "4b", "5b"):
         if by_line.get(line):
             f.put(line, sum(i.get("amount", 0) for i in by_line[line]), [_item_source(i) for i in by_line[line]])
     if by_line.get("6b"):
-        f.put("6a", sum(i.get("amount", 0) for i in by_line["6b"]), "Forms SSA-1099, box 5")
-        to_complete.append("Line 6b: the taxable part of social security benefits (Social Security Benefits Worksheet) "
-                           "is not computed; the full benefit is shown as taxable.")
+        f.put("6a", sum(i.get("amount", 0) for i in by_line["6b"]), [_item_source(i) for i in by_line["6b"]])
+        f.put("6b", (result.get("social_security") or {}).get("taxable", 0),
+              "Social Security Benefits Worksheet (1040 instructions, line 6b)")
+    if by_line.get("5"):
+        to_complete.append("Schedule E (rents, royalties, partnership income on Schedule 1 line 5) is not filled; "
+                           "attach it.")
     f.put("1z", f("1a"), "Line 1a (lines 1b to 1h are not used)", rounded=True)
     if sb is not None:
         f.put("2b", total(sb, "4"), "Schedule B, line 4", rounded=True)
@@ -1148,7 +1156,7 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
         if item.get("type") != "withholding":
             continue
         kind = str(document_types.get(item.get("source_doc_id"), "w2")).lower()
-        withheld["25a" if kind in ("w2", "w-2") else "25b" if kind.startswith("1099") else "25c"].append(item)
+        withheld["25a" if kind in ("w2", "w-2") else "25b" if kind.startswith(("1099", "ssa")) else "25c"].append(item)
     for line, items in withheld.items():
         if items:
             f.put(line, sum(i.get("amount", 0) for i in items), [_item_source(i) for i in items])

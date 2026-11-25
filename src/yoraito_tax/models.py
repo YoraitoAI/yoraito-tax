@@ -28,6 +28,9 @@ class DocumentType(str, Enum):
     FORM_1098 = "1098"
     FORM_1098_E = "1098_e"
     K1 = "k1"
+    FORM_1099_B = "1099_b"
+    FORM_1098_T = "1098_t"
+    SSA_1099 = "ssa_1099"
     OTHER = "other"
 
 

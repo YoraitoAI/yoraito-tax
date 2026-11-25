@@ -65,8 +65,40 @@ def items_from_document(data: dict, return_id: str, doc_id: str, accept_proposal
     add("qualified_dividends", data.get("qualified_dividends"), f"Qualified dividends from {payer} (part of dividends)")
     add("capital_gain_distributions", data.get("capital_gain_distributions"), f"Capital gain distributions from {payer}")
     add("self_employment", data.get("nonemployee_compensation"), f"Nonemployee compensation from {payer}")
+    # 1099-MISC, 1099-G, 1099-R, SSA-1099, K-1 (1065)
+    add("rental", data.get("rents"), f"Rents from {payer} (1099-MISC box 1)")
+    add("royalties", data.get("royalties"), f"Royalties from {payer} (1099-MISC box 2)")
+    add("other", data.get("other_income"), f"Other income from {payer} (1099-MISC box 3)")
+    add("unemployment", data.get("unemployment"), f"Unemployment compensation from {payer} (1099-G box 1)")
+    add("pension", data.get("taxable_amount"), f"Taxable distribution from {payer} (1099-R box 2a; line 4b if an IRA)")
+    add("social_security", data.get("net_benefits"), "Social security benefits (SSA-1099 box 5)")
+    add("tax_exempt_interest", data.get("tax_exempt_interest"), f"Tax-exempt interest from {payer} (1099-INT box 8)")
+    add("k1_ordinary_income", data.get("ordinary_business_income"), f"Ordinary business income from {payer} (K-1 box 1)")
+    add("k1_rental", data.get("net_rental_income"), f"Net rental real estate income from {payer} (K-1 box 2)")
+    add("short_term_gain", data.get("short_term_gain"), f"Net short-term gain from {payer} (K-1 box 8)")
+    add("long_term_gain", data.get("long_term_gain"), f"Net long-term gain from {payer} (K-1 box 9a)")
+    # 1099-B: proceeds less basis, once the term is known
+    if data.get("_term") and amount(data.get("proceeds")) is not None and amount(data.get("cost_basis")) is not None:
+        add(f"{data['_term']}_term_gain", amount(data["proceeds"]) - amount(data["cost_basis"]),
+            f"{data['_term'].capitalize()}-term sales through {payer} (1099-B boxes 1d less 1e)")
     for field in WITHHOLDING_FIELDS:
         if amount(data.get(field)):
             add("withholding", data[field], f"Federal income tax withheld by {payer}")
             break
     return items
+
+
+def deductions_from_document(data: dict, return_id: str, doc_id: str) -> list:
+    """The deductions and credit inputs a document gives: Form 1098 (mortgage interest, points), 1098-E (student loan
+    interest) and 1098-T (tuition paid, scholarships), each linked to the document."""
+    from .models import Deduction
+    out = []
+    for field, kind, schedule in (("mortgage_interest", "mortgage_interest", "A"), ("points", "mortgage_points", "A"),
+                                  ("student_loan_interest", "student_loan_interest", "1"),
+                                  ("tuition_payments", "qualified_tuition", "8863"),
+                                  ("scholarships", "scholarships", "8863")):
+        money = amount(data.get(field))
+        if money:
+            out.append(Deduction(id=uuid.uuid4().hex[:8], return_id=return_id, type=kind, amount=money,
+                                 schedule=schedule, source_doc_id=doc_id))
+    return out

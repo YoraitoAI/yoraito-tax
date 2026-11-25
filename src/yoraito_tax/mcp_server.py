@@ -83,6 +83,9 @@ def tax_ingest_document(file_path: str, taxpayer_id: str, year: int, accept_prop
         from yoraito_tax.ingest import items_from_document
         for item in items_from_document(data, returns[0], doc.id, accept_proposals=accept_proposals):
             store.save_income_item(item)
+        from yoraito_tax.ingest import deductions_from_document
+        for deduction in deductions_from_document(data, returns[0], doc.id):
+            store.save_deduction(deduction)
 
     store.close()
     return json.dumps({"doc_id": doc.id, "type": doc.type.value, "extracted": data,

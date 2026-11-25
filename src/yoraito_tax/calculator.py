@@ -389,6 +389,30 @@ def premium_tax_credit(household_income: float, family_size: int, enrollment_pre
             "excess_advance_payments": round(excess, 2), "repayment_limit": limit, "repayment": round(repayment, 2)}
 
 
+def taxable_social_security(benefits: float, other_income: float, filing_status: str,
+                            mfs_lived_apart: bool = False) -> dict:
+    """Social Security Benefits Worksheet (1040 instructions, lines 6a and 6b; Pub. 915). other_income is the
+    income other than the benefits less the adjustments other than student loan interest, plus tax-exempt interest.
+    The base amounts are in the statute (§ 86) and not indexed: $25,000 and $34,000; $32,000 and $44,000 joint; none
+    for married filing separately unless the spouses lived apart all year."""
+    half = benefits / 2
+    provisional = other_income + half
+    if filing_status == "married_filing_jointly":
+        first, second = 32000.0, 44000.0
+    elif filing_status == "married_filing_separately" and not mfs_lived_apart:
+        first, second = 0.0, 0.0
+    else:
+        first, second = 25000.0, 34000.0
+    over = max(0.0, provisional - first)                               # worksheet line 9
+    if over <= 0:
+        return {"benefits": round(benefits, 2), "provisional_income": round(provisional, 2), "taxable": 0.0}
+    band = second - first                                              # line 10
+    above = max(0.0, over - band)                                      # line 11
+    part = min(min(over, band) / 2, half)                              # lines 12 to 14
+    taxable = min(part + 0.85 * above, 0.85 * benefits)                # lines 15 to 18
+    return {"benefits": round(benefits, 2), "provisional_income": round(provisional, 2), "taxable": round(taxable, 2)}
+
+
 def calculate_effective_rate(total_tax: float, total_income: float) -> float:
     """Calculate effective tax rate."""
     if total_income == 0:
@@ -534,6 +558,8 @@ def calculate_full_return(
     llc_expenses: float = 0.0,
     retirement_contributions: float = 0.0,
     spouse_retirement_contributions: float = 0.0,
+    # Social Security Benefits Worksheet: married filing separately and lived apart all year
+    mfs_lived_apart: bool = False,
     # Form 8962: Form 1095-A columns (yearly totals or twelve monthly amounts) and the household income items
     marketplace_coverage: dict | None = None,
     ptc_family_size: int = 0,
@@ -568,12 +594,20 @@ def calculate_full_return(
     from .ingest import is_payment
     # Qualified dividends are part of ordinary dividends (1099-DIV box 1b of box 1a) and capital gain distributions go
     # through Schedule D, so neither is added to income on its own.
-    not_income = ("qualified_dividends", "capital_gain_distributions", "social_security_wages", "medicare_wages")
+    # Social security benefits are taxed through their worksheet; 1099-B and K-1 gains go through Schedule D.
+    not_income = ("qualified_dividends", "capital_gain_distributions", "social_security_wages", "medicare_wages",
+                  "social_security", "tax_exempt_interest", "short_term_gain", "long_term_gain")
     total_income = sum(item.get("amount", 0) for item in income_items
                        if not is_payment(item) and item.get("type") not in not_income)
     qualified_dividends = sum(item.get("amount", 0) for item in income_items if item.get("type") == "qualified_dividends")
     long_term_gains = long_term_gains + sum(item.get("amount", 0) for item in income_items
                                             if item.get("type") == "capital_gain_distributions")
+    for kind in ("short_term_gain", "long_term_gain"):
+        net = sum(item.get("amount", 0) for item in income_items if item.get("type") == kind)
+        if kind == "short_term_gain":
+            short_term_gains, short_term_losses = short_term_gains + max(net, 0), short_term_losses + max(-net, 0)
+        else:
+            long_term_gains, long_term_losses = long_term_gains + max(net, 0), long_term_losses + max(-net, 0)
     calculations.append({"line": "9", "description": "Total income", "amount": total_income})
 
     adjustments = 0.0                    # Schedule 1 adjustments: added up once all income is known (below)
@@ -615,6 +649,15 @@ def calculate_full_return(
                       hsa_family_coverage=hsa_family_coverage, age_55_plus=age_55_plus or age_65_plus,
                       age_50_plus=age_50_plus or age_55_plus or age_65_plus, educators=educators)
     before_loan = calculate_above_the_line(student_loan_interest=0, agi=0, **schedule_1)["total_above_the_line"]
+    # Social Security Benefits Worksheet: the taxable part of the benefits, from the other income less the
+    # adjustments other than student loan interest, plus tax-exempt interest
+    ss_benefits = sum(item.get("amount", 0) for item in income_items if item.get("type") == "social_security")
+    ss_result = None
+    if ss_benefits > 0:
+        tax_exempt = sum(item.get("amount", 0) for item in income_items if item.get("type") == "tax_exempt_interest")
+        ss_result = taxable_social_security(ss_benefits, total_income - before_loan + tax_exempt, filing_status,
+                                            mfs_lived_apart)
+        total_income += ss_result["taxable"]
     atl = calculate_above_the_line(student_loan_interest=student_loan_interest, agi=total_income - before_loan, **schedule_1)
     adjustments = atl["total_above_the_line"]
 
@@ -708,8 +751,9 @@ def calculate_full_return(
     if additional_medicare > 0:
         calculations.append({"line": "23", "description": "Additional Medicare Tax (Form 8959)", "amount": additional_medicare})
     # Net investment income: interest, dividends, Schedule D gain (or allowed loss) and net rental income.
+    rental_nii = rental_net + sum(item.get("amount", 0) for item in income_items if item.get("type") in ("rental", "royalties"))
     net_investment_income = max(0.0, sum(item.get("amount", 0) for item in income_items if item.get("type") in ("interest", "dividends", "capital_gains"))
-                                + cap_gains["schedule_d_line"] + rental_net)
+                                + cap_gains["schedule_d_line"] + rental_nii)
     niit = net_investment_income_tax(net_investment_income, agi, filing_status, tax_year)
     if niit > 0:
         calculations.append({"line": "23", "description": "Net investment income tax (Form 8960)", "amount": niit})
@@ -828,6 +872,8 @@ def calculate_full_return(
         "schedule_se": schedule_se_result if se_income else None,
         "medicare_wages": medicare_wages, "net_investment_income": net_investment_income,
         "rental_net": rental_net,
+        "rental_nii": rental_nii,
+        "social_security": ss_result,
         "ptc_inputs": {"coverage": marketplace_coverage, "additions": household_income_additions,
                        "dependents_magi": dependents_magi, "state": state},
         "education_inputs": {"aotc_expenses": list(aotc_expenses or []), "llc_expenses": llc_expenses},

@@ -61,6 +61,53 @@ BOX_LABELS: dict[str, dict[str, str]] = {
         "federal_withheld": "4 Federal income tax withheld",
         "payer_tin": "PAYER'S TIN",
     },
+    "1099_misc": {
+        "rents": "1 Rents",
+        "royalties": "2 Royalties",
+        "other_income": "3 Other income",
+        "federal_withheld": "4 Federal income tax withheld",
+        "payer_tin": "PAYER'S TIN",
+    },
+    "1099_g": {
+        "unemployment": "1 Unemployment compensation",
+        "state_refund": "2 State or local income tax",
+        "federal_withheld": "4 Federal income tax withheld",
+        "payer_tin": "PAYER'S TIN",
+    },
+    "1099_r": {
+        "gross_distribution": "1 Gross distribution",
+        "taxable_amount": "2a Taxable amount",
+        "federal_withheld": "4 Federal income tax withheld",
+        "payer_tin": "PAYER'S TIN",
+    },
+    "1099_b": {
+        "proceeds": "1d Proceeds",
+        "cost_basis": "1e Cost or other basis",
+        "federal_withheld": "4 Federal income tax withheld",
+        "payer_tin": "PAYER'S TIN",
+    },
+    "1098": {
+        "mortgage_interest": "1 Mortgage interest received from payer(s)/borrower(s)",
+        "outstanding_principal": "2 Outstanding mortgage",
+        "points": "6 Points paid on purchase of principal residence",
+    },
+    "1098_e": {"student_loan_interest": "1 Student loan interest received by lender"},
+    "1098_t": {"tuition_payments": "1 Payments received for", "scholarships": "5 Scholarships or grants"},
+    "ssa_1099": {
+        "benefits_paid": "3 Benefits Paid in",
+        "benefits_repaid": "4 Benefits Repaid to SSA in",
+        "net_benefits": "5 Net Benefits for",
+        "federal_withheld": "6 Voluntary Federal Income Tax Withheld",
+    },
+    "k1": {                                                    # Schedule K-1 (Form 1065)
+        "ordinary_business_income": "1 Ordinary business income (loss)",
+        "net_rental_income": "2 Net rental real estate income (loss)",
+        "interest": "5 Interest income",
+        "total_dividends": "6a Ordinary dividends",
+        "qualified_dividends": "6b Qualified dividends",
+        "short_term_gain": "8 Net short-term capital gain (loss)",
+        "long_term_gain": "9a Net long-term capital gain (loss)",
+    },
 }
 ID_FIELDS = {"employer_ein", "payer_tin"}            # identifiers, not amounts
 
@@ -83,6 +130,8 @@ def _is_amount(word: str) -> bool:
     if not _AMOUNT.match(w):
         return False
     digits = re.sub(r"\D", "", w)
+    if "." not in w and "," not in w and re.fullmatch(r"(19|20)\d{2}", digits):
+        return False                                          # a year ("Net Benefits for 2025"), not an amount
     # A box number (1, 2, 12) is not an amount: require cents, a thousands comma, or three digits or more
     return "." in w or "," in w or len(digits) >= 3
 

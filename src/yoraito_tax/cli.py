@@ -213,6 +213,9 @@ def main(argv=None):
             from .ingest import items_from_document
             for item in items_from_document(data, returns[0], doc.id, accept_proposals=args.accept_proposals):
                 store.save_income_item(item)
+            from .ingest import deductions_from_document
+            for deduction in deductions_from_document(data, returns[0], doc.id):
+                store.save_deduction(deduction)
 
         store.close()
         print(f"Ingested document: {doc.type.value} (id: {doc.id})")

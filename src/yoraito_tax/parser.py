@@ -29,6 +29,12 @@ def detect_document_type(text: str) -> DocumentType:
     """
     text_lower = text.lower()
     # Form titles only: a W-2 that mentions unemployment or a student loan is still a W-2
+    if "ssa-1099" in text_lower or "social security benefit statement" in text_lower:
+        return DocumentType.SSA_1099
+    if "1099-b" in text_lower or "proceeds from broker" in text_lower:
+        return DocumentType.FORM_1099_B
+    if "1098-t" in text_lower or "tuition statement" in text_lower:
+        return DocumentType.FORM_1098_T
     if "1099-int" in text_lower:
         return DocumentType.FORM_1099_INT
     if "1099-div" in text_lower:
@@ -290,6 +296,13 @@ def parse_pdf(path: str, names: list[str] | None = None) -> tuple:
         for field, value in _acroform_to_standard(_extract_acroform_fields(path)).items():
             if field not in boxes:
                 proposed.setdefault(field, {"value": value, "quote": f"form field {field}", "method": "form_field_name"})
+    if doc_type.value == "1099_b":
+        # Box 2: the term. A statement with only short-term or only long-term sections says which; otherwise a person
+        # has to say, and no gain is entered until then.
+        lower = text.lower().replace("-", " ")
+        terms = [t for t in ("short", "long") if f"{t} term" in lower]
+        if len(terms) == 1:
+            data["_term"] = terms[0]
     if proposed:
         data["_proposed"] = proposed
     if doc_type.value not in BOX_LABELS:
