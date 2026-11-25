@@ -305,8 +305,12 @@ def parse_pdf(path: str, names: list[str] | None = None) -> tuple:
             data["_term"] = terms[0]
     if proposed:
         data["_proposed"] = proposed
+    # SSNs never reach the store in clear text: the preview and the proposals' quotes are redacted (names stay)
+    from .extract import redact
+    for p in proposed.values():
+        p["quote"] = redact(p["quote"])
     if doc_type.value not in BOX_LABELS:
-        data["raw_text"] = text[:5000]
+        data["raw_text"] = redact(text[:5000])
         if len(text) > 5000:
             data["_raw_text_chars"] = len(text)            # raw_text is a preview; the model saw all of it
     data["_document_type"] = doc_type.value

@@ -13,6 +13,8 @@ def isolated(tmp_path, monkeypatch):
     home = tmp_path / "yoraito-home"
     monkeypatch.setenv("YORAITO_HOME", str(home))
     monkeypatch.setenv("YORAITO_AI_PROVIDER", "none")
+    # SSNs are encrypted at rest: a test key instead of the OS keychain (base64 of 32 bytes)
+    monkeypatch.setenv("YORAITO_DATA_KEY", "dGVzdC1rZXktZm9yLXlvcmFpdG8tdGF4LTMyLWJ5dGU=")
     for name in ("YORAITO_AI_API_KEY", "YORAITO_AI_BASE_URL", "YORAITO_AI_MODEL"):
         monkeypatch.delenv(name, raising=False)
     return home

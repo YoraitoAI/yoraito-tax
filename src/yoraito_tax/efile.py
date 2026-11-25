@@ -43,7 +43,9 @@ def prepare_efile_package(return_id: str) -> dict:
     deductions = store.get_deductions(return_id)
     credits = store.get_credits(return_id)
     calculations = store.get_calculations(return_id)
-    documents = store.conn.execute("SELECT * FROM documents WHERE tax_year_id = ?", [ret_data["tax_year_id"]]).fetchall()
+    # This taxpayer's documents for the year (not every taxpayer's)
+    documents = store.conn.execute("SELECT * FROM documents WHERE tax_year_id = ? AND taxpayer_id = ?",
+                                   [ret_data["tax_year_id"], ret_data["taxpayer_id"]]).fetchall()
     doc_cols = [d[0] for d in store.conn.description]
     docs = [dict(zip(doc_cols, r)) for r in documents]
 
@@ -55,7 +57,10 @@ def prepare_efile_package(return_id: str) -> dict:
 
     if not tp_data.get("first_name") or not tp_data.get("last_name"):
         errors.append("Taxpayer name is required")
-    if not tp_data.get("ssn"):
+    from .secure import mask_ssn
+    # The taxpayer row holds the SSN encrypted in ssn_encrypted (there is no "ssn" column, so this check always failed)
+    masked_ssn = mask_ssn(tp_data.get("ssn_encrypted"))
+    if not masked_ssn:
         errors.append("SSN is required for e-file")
     if not tp_data.get("address"):
         errors.append("Address is required")
@@ -74,7 +79,7 @@ def prepare_efile_package(return_id: str) -> dict:
         "return_id": return_id,
         "taxpayer": {
             "name": f"{tp_data.get('first_name', '')} {tp_data.get('last_name', '')}",
-            "ssn": "***-**-" + str(tp_data.get("ssn", ""))[-4:] if tp_data.get("ssn") else None,
+            "ssn": masked_ssn or None,
             "address": tp_data.get("address", ""),
         },
         "filing_status": ret_data.get("filing_status", ""),

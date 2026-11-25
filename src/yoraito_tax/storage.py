@@ -144,6 +144,19 @@ class TaxStore:
         """)
         # The review step (returns.review_document): existing stores get the column with every document to review
         self.conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS review_status VARCHAR DEFAULT 'to_review'")
+        self._protect_stored_ssns()
+
+    def _protect_stored_ssns(self):
+        """SSNs saved before encryption (clear text in ssn_encrypted) are encrypted in place."""
+        from .secure import PREFIX, SSNKeyError, protect_ssn
+        for table in ("taxpayers", "dependents"):
+            rows = self.conn.execute(f"SELECT id, ssn_encrypted FROM {table} WHERE ssn_encrypted IS NOT NULL "
+                                     f"AND ssn_encrypted <> '' AND NOT starts_with(ssn_encrypted, ?)", [PREFIX]).fetchall()
+            for row_id, ssn in rows:
+                try:
+                    self.conn.execute(f"UPDATE {table} SET ssn_encrypted = ? WHERE id = ?", [protect_ssn(ssn), row_id])
+                except SSNKeyError:
+                    return                      # no key on this machine yet; saving a new SSN will say so
 
     def get_document(self, doc_id: str) -> dict | None:
         row = self.conn.execute("SELECT * FROM documents WHERE id = ?", [doc_id]).fetchone()
@@ -171,6 +184,7 @@ class TaxStore:
         return [dict(zip(cols, r)) for r in rows]
 
     def save_dependent(self, dep):
+        from .secure import protect_ssn                 # never stored in clear text
         self.conn.execute("""
             INSERT INTO dependents (id, taxpayer_id, first_name, last_name, ssn_encrypted, relationship, date_of_birth,
                                     months_lived, is_student, is_disabled)
@@ -178,18 +192,19 @@ class TaxStore:
             ON CONFLICT (id) DO UPDATE SET first_name = excluded.first_name, last_name = excluded.last_name,
                 relationship = excluded.relationship, date_of_birth = excluded.date_of_birth,
                 months_lived = excluded.months_lived, is_student = excluded.is_student, is_disabled = excluded.is_disabled
-        """, [dep.id, dep.taxpayer_id, dep.first_name, dep.last_name, dep.ssn_encrypted, dep.relationship,
+        """, [dep.id, dep.taxpayer_id, dep.first_name, dep.last_name, protect_ssn(dep.ssn_encrypted), dep.relationship,
               dep.date_of_birth, dep.months_lived, dep.is_student, dep.is_disabled])
 
     def save_taxpayer(self, taxpayer):
+        from .secure import protect_ssn                 # never stored in clear text
         self.conn.execute("""
             INSERT INTO taxpayers (id, ssn_encrypted, first_name, last_name, address, city, state, zip, filing_status, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET
                 ssn_encrypted=?, first_name=?, last_name=?, address=?, city=?, state=?, zip=?, filing_status=?
-        """, [taxpayer.id, taxpayer.ssn_encrypted, taxpayer.first_name, taxpayer.last_name,
+        """, [taxpayer.id, protect_ssn(taxpayer.ssn_encrypted), taxpayer.first_name, taxpayer.last_name,
               taxpayer.address, taxpayer.city, taxpayer.state, taxpayer.zip_code, taxpayer.filing_status.value if hasattr(taxpayer.filing_status, 'value') else taxpayer.filing_status, taxpayer.created_at or None,
-              taxpayer.ssn_encrypted, taxpayer.first_name, taxpayer.last_name, taxpayer.address,
+              protect_ssn(taxpayer.ssn_encrypted), taxpayer.first_name, taxpayer.last_name, taxpayer.address,
               taxpayer.city, taxpayer.state, taxpayer.zip_code, taxpayer.filing_status.value if hasattr(taxpayer.filing_status, 'value') else taxpayer.filing_status])
 
     def save_return(self, tax_return):

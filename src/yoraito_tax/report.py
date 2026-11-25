@@ -27,7 +27,9 @@ def _row(store, sql: str, params: list) -> dict | None:
 
 
 def _digits(value) -> str:
-    digits = "".join(ch for ch in str(value or "") if ch.isdigit())
+    """The nine digits of a stored SSN (decrypted here, for the IRS form only), else ""."""
+    from .secure import reveal_ssn
+    digits = "".join(ch for ch in reveal_ssn(value) if ch.isdigit())
     return digits if len(digits) == 9 else ""
 
 
