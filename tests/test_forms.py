@@ -8,7 +8,8 @@ from pypdf import PdfReader
 
 from yoraito_tax.calculator import calculate_full_return
 from yoraito_tax.forms import (CHECKBOXES, DEPENDENT_FIELDS, FORM_FILES, HEADER_FIELDS, IRS_DIR, LINE_FIELDS,
-                               SCHEDULE_FIELDS, SCHEDULE_FILES, SCHEDULE_ROOTS, dollars, fill_1040, form_1040)
+                               SCHEDULE_FIELDS, SCHEDULE_FILES, SCHEDULE_ROOTS, dollars, fill_1040, form_1040,
+                               schedule_b)
 
 ITEMS = [
     {"type": "wages", "amount": 120000, "description": "Wages from Birchway Ltd", "source_doc_id": "d1"},
@@ -102,8 +103,9 @@ def test_every_mapped_field_is_in_the_irs_form():
 
 
 FORM_MAPS = [("f1040", FORM_FILES[2025], "topmostSubform[0].", LINE_FIELDS[2025])] + [
-    (kind, SCHEDULE_FILES[kind][2025], SCHEDULE_ROOTS[kind], SCHEDULE_FIELDS[kind][2025]["lines"])
-    for kind in ("schedule_1", "schedule_2", "schedule_3")]
+    (kind, SCHEDULE_FILES[kind][2025], SCHEDULE_ROOTS[kind],
+     {line: f for line, f in SCHEDULE_FIELDS[kind][2025]["lines"].items() if "." not in line})   # not table rows
+    for kind in SCHEDULE_FILES]
 
 
 @pytest.mark.parametrize("name,pdf_name,root,line_fields", FORM_MAPS, ids=[m[0] for m in FORM_MAPS])
@@ -176,8 +178,9 @@ def test_schedules_1_and_2_lines():
     s2 = {l: e["amount"] for l, e in form["schedules"]["schedule_2"]["lines"].items()}
     # 1099-NEC is business income (line 3); SE tax 12,000 x 92.35% x 15.3% = 1,695.55, half 847.78 on line 15
     assert s1 == {"3": 12000, "7": 2500, "8z": 300, "9": 300, "10": 14800, "13": 3000, "15": 848, "19a": 6000, "26": 9848}
-    # 1,028% of the poverty line: the whole $2,000 of advance payments is repaid; AMT from Form 6251
-    assert (s2["1a"], s2["1z"], s2["3"] - s2["2"], s2["4"], s2["21"]) == (2000, 2000, 2000, 1696, 1696)
+    # 1,028% of the poverty line: the whole $2,000 of advance payments is repaid; AMT from Form 6251. Line 4 is
+    # Schedule SE line 12 worked on the form: 1,374 + 321 = 1,695 (the calculator's unrounded 1,695.55 rounds to 1,696)
+    assert (s2["1a"], s2["1z"], s2["3"] - s2["2"], s2["4"], s2["21"]) == (2000, 2000, 2000, 1695, 1695)
     assert form["schedules"]["schedule_1"]["descriptions"] == {"8z": "Jury duty pay"}
     assert "schedule_3" not in form["schedules"]
 
@@ -213,9 +216,9 @@ def test_the_return_file_has_the_schedules_behind_the_1040(tmp_path):
     _, form = _schedules_return()
     done = fill_1040(form, {"first_name": "Rowan", "last_name": "Example", "ssn": "400001111", "digital_assets": False},
                      str(tmp_path / "return.pdf"))
-    assert done["forms"] == ["1040", "schedule_1", "schedule_2"]
+    assert done["forms"] == ["1040", "schedule_1", "schedule_2", "schedule_c", "schedule_se"]
     reader = PdfReader(done["path"])
-    assert len(reader.pages) == 6
+    assert len(reader.pages) == 10
     values = {k: v.get("/V") for k, v in reader.get_fields().items()}
     assert values["Schedule1_topmostSubform[0].Page1[0].f1_07[0]"] == "12,000"        # Schedule 1 line 3
     assert values["Schedule1_topmostSubform[0].Page1[0].f1_01[0]"] == "Rowan Example"
@@ -229,3 +232,78 @@ def test_a_return_without_schedules_is_the_1040_alone(tmp_path):
     form = form_1040(calculate_full_return("single", items, [], [], tax_year=2025), items)
     assert form["schedules"] == {}
     assert fill_1040(form, {"digital_assets": False}, str(tmp_path / "r.pdf"))["forms"] == ["1040"]
+
+
+def test_schedule_c_and_se_worked_on_the_forms():
+    _, form = _schedules_return()
+    c = {l: e["amount"] for l, e in form["schedules"]["schedule_c"]["lines"].items()}
+    se = {l: e["amount"] for l, e in form["schedules"]["schedule_se"]["lines"].items()}
+    assert (c["1"], c["7"], c["31"]) == (12000, 12000, 12000)          # the 1099-NEC is the business's gross receipts
+    # 12,000 x 92.35% = 11,082; wage base 176,100 - W-2 Social Security wages 150,000 = 26,100 room
+    assert se == {"2": 12000, "3": 12000, "4a": 11082, "4c": 11082, "6": 11082, "8a": 150000, "8d": 150000,
+                  "9": 26100, "10": 1374, "11": 321, "12": 1695, "13": 848}
+    s1 = form["schedules"]["schedule_1"]["lines"]
+    assert s1["3"]["amount"] == c["31"] and s1["15"]["amount"] == se["13"]
+
+
+def test_schedule_c_from_business_income_with_expenses():
+    items = [{"type": "wages", "amount": 30000}]
+    result = calculate_full_return("single", items, [], [], tax_year=2025, se_gross_receipts=50000, se_expenses=8000.4)
+    c = form_1040(result, items)["schedules"]["schedule_c"]["lines"]
+    got = tuple(c[line]["amount"] for line in ("1", "27b", "48", "28", "31"))
+    assert got == (50000, 8000, 8000, 8000, 42000)
+
+
+def test_no_schedule_se_under_400_dollars_of_net_earnings():
+    items = [{"type": "self_employment", "amount": 400}]                 # 400 x 92.35% = 369
+    form = form_1040(calculate_full_return("single", items, [], [], tax_year=2025), items)
+    assert "schedule_se" not in form["schedules"] and "schedule_c" in form["schedules"]
+
+
+def test_schedule_b_lists_each_payer_over_1500():
+    items = [{"type": "interest", "amount": 1200.4, "description": "Interest from Harbor Bank"},
+             {"type": "interest", "amount": 600.4, "description": "Interest from Cedar Credit Union"},
+             {"type": "dividends", "amount": 900, "description": "Dividends from Larch Index Fund"},
+             {"type": "wages", "amount": 40000}]
+    form = form_1040(calculate_full_return("single", items, [], [], tax_year=2025), items)
+    b = form["schedules"]["schedule_b"]
+    lines = {l: e["amount"] for l, e in b["lines"].items()}
+    # each payer rounded on its row; the form adds the rows: 1,200 + 600 = 1,800 (not 1,800.80 -> 1,801)
+    got = tuple(lines[line] for line in ("1.1", "1.2", "2", "4", "5.1", "6"))
+    assert got == (1200, 600, 1800, 1800, 900, 900)
+    assert b["texts"] == {"1.1.payer": "Harbor Bank", "1.2.payer": "Cedar Credit Union", "5.1.payer": "Larch Index Fund"}
+    assert form["lines"]["2b"]["amount"] == 1800 and form["lines"]["2b"]["from"] == ["Schedule B, line 4"]
+    small = [{"type": "interest", "amount": 1500}, {"type": "wages", "amount": 40000}]
+    assert "schedule_b" not in form_1040(calculate_full_return("single", small, [], [], tax_year=2025), small)["schedules"]
+
+
+def test_more_payers_than_rows_share_the_last_row():
+    items = [{"type": "interest", "amount": 200, "description": f"Interest from Bank {n}"} for n in range(16)]
+    b = schedule_b(items)
+    assert b["texts"]["1.14.payer"] == "Other payers (see attached statement)"
+    assert b["lines"]["1.14"]["amount"] == 600 and b["lines"]["2"]["amount"] == 3200
+    assert b["to_complete"] == ["Schedule B line 1: attach a statement listing every interest payer."]
+
+
+def test_schedule_headers_and_questions_are_filled(tmp_path):
+    items = [{"type": "interest", "amount": 2000, "description": "Interest from Harbor Bank"},
+             {"type": "self_employment", "amount": 9000, "description": "Nonemployee compensation from Larch Studio"}]
+    form = form_1040(calculate_full_return("single", items, [], [], tax_year=2025), items)
+    header = {"first_name": "Rowan", "last_name": "Example", "ssn": "400001111", "digital_assets": False,
+              "foreign_accounts": False, "foreign_trust": False,
+              "business": {"description": "Graphic design", "code": "541430", "name": "Rowan Studio",
+                           "accounting_method": "cash", "material_participation": True,
+                           "payments_requiring_1099": False}}
+    done = fill_1040(form, header, str(tmp_path / "r.pdf"))
+    assert done["forms"] == ["1040", "schedule_1", "schedule_2", "schedule_b", "schedule_c", "schedule_se"]
+    assert done["to_complete"] == ["Sign and date the return (page 2)."]
+    values = {k: v.get("/V") for k, v in PdfReader(done["path"]).get_fields().items()}
+    assert values["ScheduleB_topmostSubform[0].Page1[0].Line1_ReadOrder[0].f1_03[0]"] == "Harbor Bank"
+    assert values["ScheduleB_topmostSubform[0].Page1[0].TagcorrectingSubform[0].c1_1[1]"] == "/2"     # 7a No
+    assert values["ScheduleC_topmostSubform[0].Page1[0].BComb[0].f1_4[0]"] == "541430"
+    assert values["ScheduleC_topmostSubform[0].Page1[0].c1_2[0]"] == "/Yes"                          # G
+    assert values["ScheduleC_topmostSubform[0].Page1[0].f1_46[0]"] == "9,000"                        # line 31
+    assert values["ScheduleSE_topmostSubform[0].Page1[0].f1_21[0]"] == "1,272"                       # line 12
+    unanswered = fill_1040(form, {"digital_assets": False, "ssn": "400001111"}, str(tmp_path / "u.pdf"))["to_complete"]
+    assert any(n.startswith("Schedule B Part III") for n in unanswered)
+    assert any(n.startswith("Schedule C: A business or profession") for n in unanswered)

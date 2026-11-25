@@ -77,11 +77,15 @@ DEPENDENT_FIELDS = {2025: [
 ]}
 
 # Schedules 1, 2 and 3 (2025): the IRS file, the root of its field names, line -> field, and the header fields.
-SCHEDULE_ORDER = ["schedule_1", "schedule_2", "schedule_3"]          # attachment sequence 01, 02, 03
+# Attachment sequence: Schedules 1, 2, 3 (01-03), B (08), C (09), SE (17)
+SCHEDULE_ORDER = ["schedule_1", "schedule_2", "schedule_3", "schedule_b", "schedule_c", "schedule_se"]
 SCHEDULE_FILES = {"schedule_1": {2025: "f1040s1_2025.pdf"}, "schedule_2": {2025: "f1040s2_2025.pdf"},
-                  "schedule_3": {2025: "f1040s3_2025.pdf"}}
-SCHEDULE_ROOTS = {"schedule_1": "topmostSubform[0].", "schedule_2": "form1[0].", "schedule_3": "topmostSubform[0]."}
-SCHEDULE_PREFIX = {"schedule_1": "Schedule1_", "schedule_2": "Schedule2_", "schedule_3": "Schedule3_"}
+                  "schedule_3": {2025: "f1040s3_2025.pdf"}, "schedule_b": {2025: "f1040sb_2025.pdf"},
+                  "schedule_c": {2025: "f1040sc_2025.pdf"}, "schedule_se": {2025: "f1040sse_2025.pdf"}}
+SCHEDULE_ROOTS = {"schedule_1": "topmostSubform[0].", "schedule_2": "form1[0].", "schedule_3": "topmostSubform[0].",
+                  "schedule_b": "topmostSubform[0].", "schedule_c": "topmostSubform[0].", "schedule_se": "topmostSubform[0]."}
+SCHEDULE_PREFIX = {"schedule_1": "Schedule1_", "schedule_2": "Schedule2_", "schedule_3": "Schedule3_",
+                   "schedule_b": "ScheduleB_", "schedule_c": "ScheduleC_", "schedule_se": "ScheduleSE_"}
 SCHEDULE_FIELDS = {
     "schedule_1": {2025: {
         "name": _P1 + "f1_01[0]", "ssn": _P1 + "f1_02[0]",
@@ -110,6 +114,46 @@ SCHEDULE_FIELDS = {
                   "12": _P1 + "f1_29[0]", "13z": _P1 + "f1_35[0]", "14": _P1 + "f1_36[0]", "15": _P1 + "f1_37[0]"},
         # the IRS file names this page 1 field f2_22
         "descriptions": {"6z": _P1 + "Line6z_ReadOrder[0].f2_22[0]"},
+    }},
+    "schedule_b": {2025: {
+        "name": _P1 + "f1_01[0]", "ssn": _P1 + "f1_02[0]",
+        # Part I rows "1.n" (payer "1.n.payer"), Part II rows "5.n"; the first row of each part sits in its own group
+        "lines": {**{'1.1': 'Page1[0].f1_04[0]', '1.2': 'Page1[0].f1_06[0]', '1.3': 'Page1[0].f1_08[0]', '1.4': 'Page1[0].f1_10[0]', '1.5': 'Page1[0].f1_12[0]', '1.6': 'Page1[0].f1_14[0]', '1.7': 'Page1[0].f1_16[0]', '1.8': 'Page1[0].f1_18[0]', '1.9': 'Page1[0].f1_20[0]', '1.10': 'Page1[0].f1_22[0]', '1.11': 'Page1[0].f1_24[0]', '1.12': 'Page1[0].f1_26[0]', '1.13': 'Page1[0].f1_28[0]', '1.14': 'Page1[0].f1_30[0]'}, "2": _P1 + "f1_31[0]", "3": _P1 + "f1_32[0]", "4": _P1 + "f1_33[0]",
+                  **{'5.1': 'Page1[0].f1_35[0]', '5.2': 'Page1[0].f1_37[0]', '5.3': 'Page1[0].f1_39[0]', '5.4': 'Page1[0].f1_41[0]', '5.5': 'Page1[0].f1_43[0]', '5.6': 'Page1[0].f1_45[0]', '5.7': 'Page1[0].f1_47[0]', '5.8': 'Page1[0].f1_49[0]', '5.9': 'Page1[0].f1_51[0]', '5.10': 'Page1[0].f1_53[0]', '5.11': 'Page1[0].f1_55[0]', '5.12': 'Page1[0].f1_57[0]', '5.13': 'Page1[0].f1_59[0]', '5.14': 'Page1[0].f1_61[0]', '5.15': 'Page1[0].f1_63[0]'}, "6": _P1 + "f1_64[0]"},
+        "texts": {**{f"1.{n}.payer": _P1 + f"f1_{3 + 2 * (n - 1):02d}[0]" for n in range(2, 15)},
+                  "1.1.payer": _P1 + "Line1_ReadOrder[0].f1_03[0]",
+                  **{f"5.{n}.payer": _P1 + f"f1_{34 + 2 * (n - 1)}[0]" for n in range(2, 16)},
+                  "5.1.payer": _P1 + "ReadOrderControl[0].f1_34[0]"},
+        "boxes": {"7a": _P1 + "TagcorrectingSubform[0].c1_1[0]", "7b": _P1 + "c1_2[0]", "8": _P1 + "c1_3[0]"},
+        "descriptions": {},
+    }},
+    "schedule_c": {2025: {
+        "name": _P1 + "f1_1[0]", "ssn": _P1 + "f1_2[0]",
+        "header": {"description": _P1 + "f1_3[0]", "code": _P1 + "BComb[0].f1_4[0]", "name": _P1 + "f1_5[0]",
+                   "ein": _P1 + "DComb[0].f1_6[0]", "address": _P1 + "f1_7[0]", "city_state_zip": _P1 + "f1_8[0]"},
+        "lines": {"1": _P1 + "f1_10[0]", "2": _P1 + "f1_11[0]", "3": _P1 + "f1_12[0]", "4": _P1 + "f1_13[0]",
+                  "5": _P1 + "f1_14[0]", "6": _P1 + "f1_15[0]", "7": _P1 + "f1_16[0]",
+                  **{line: _P1 + f"Lines8-17[0].f1_{n}[0]" for line, n in (
+                      ("8", 17), ("9", 18), ("10", 19), ("11", 20), ("12", 21), ("13", 22), ("14", 23), ("15", 24),
+                      ("16a", 25), ("16b", 26), ("17", 27))},
+                  **{line: _P1 + f"Lines18-27[0].f1_{n}[0]" for line, n in (
+                      ("18", 28), ("19", 29), ("20a", 30), ("20b", 31), ("21", 32), ("22", 33), ("23", 34),
+                      ("24a", 35), ("24b", 36), ("25", 37), ("26", 38), ("27a", 40), ("27b", 39))},
+                  "28": _P1 + "f1_41[0]", "29": _P1 + "f1_42[0]", "30": _P1 + "f1_45[0]", "31": _P1 + "f1_46[0]",
+                  "42": _P2 + "f2_8[0]", "48": _P2 + "f2_33[0]", "v.1": _P2 + "PartVTable[0].Item1[0].f2_16[0]"},
+        "texts": {"v.1.description": _P2 + "PartVTable[0].Item1[0].f2_15[0]"},
+        "boxes": {"F": _P1 + "c1_1[0]", "G": _P1 + "c1_2[0]", "H": _P1 + "c1_3[0]", "I": _P1 + "c1_4[0]",
+                  "J": _P1 + "c1_5[0]"},
+        "descriptions": {},
+    }},
+    "schedule_se": {2025: {
+        "name": _P1 + "f1_1[0]", "ssn": _P1 + "f1_2[0]",
+        "lines": {"1a": _P1 + "f1_3[0]", "2": _P1 + "f1_5[0]", "3": _P1 + "f1_6[0]", "4a": _P1 + "f1_7[0]",
+                  "4b": _P1 + "f1_8[0]", "4c": _P1 + "f1_9[0]", "5a": _P1 + "Line5a_ReadOrder[0].f1_10[0]",
+                  "5b": _P1 + "f1_11[0]", "6": _P1 + "f1_12[0]", "8a": _P1 + "Line8a_ReadOrder[0].f1_14[0]",
+                  "8b": _P1 + "f1_15[0]", "8c": _P1 + "f1_16[0]", "8d": _P1 + "f1_17[0]", "9": _P1 + "f1_18[0]",
+                  "10": _P1 + "f1_19[0]", "11": _P1 + "f1_20[0]", "12": _P1 + "f1_21[0]", "13": _P1 + "f1_22[0]"},
+        "descriptions": {},
     }},
 }
 
@@ -159,15 +203,18 @@ def _items_by_line(income_items: list[dict]) -> dict[str, list[dict]]:
     return by_line
 
 
-def schedule_1(result: dict, income_items: list[dict]) -> dict:
+def schedule_1(result: dict, income_items: list[dict], sch_c: dict | None = None, sch_se: dict | None = None) -> dict:
     """Schedule 1: additional income (Part I, total on line 10 -> 1040 line 8) and adjustments (Part II, total on line
-    26 -> 1040 line 10)."""
+    26 -> 1040 line 10). Line 3 is Schedule C line 31 and line 15 Schedule SE line 13 when those are given."""
     by_line = _items_by_line(income_items)
     s = _Lines()
-    schedule_c = (result.get("self_employment") or {}).get("net_profit", 0)
-    nec = by_line.get("3", [])
-    s.put("3", schedule_c + sum(i.get("amount", 0) for i in nec),
-          (["Schedule C, line 31"] if schedule_c else []) + [_item_source(i) for i in nec])
+    if sch_c is not None:
+        s.put("3", sch_c["lines"].get("31", {}).get("amount", 0), "Schedule C, line 31", rounded=True)
+    else:
+        schedule_c = (result.get("self_employment") or {}).get("net_profit", 0)
+        nec = by_line.get("3", [])
+        s.put("3", schedule_c + sum(i.get("amount", 0) for i in nec),
+              (["Schedule C, line 31"] if schedule_c else []) + [_item_source(i) for i in nec])
     s.put("5", result.get("rental_net", 0), "Schedule E, line 26")
     s.put("7", sum(i.get("amount", 0) for i in by_line.get("7", [])), [_item_source(i) for i in by_line.get("7", [])])
     other = by_line.get("8z", [])
@@ -183,7 +230,10 @@ def schedule_1(result: dict, income_items: list[dict]) -> dict:
                               ("19a", "alimony_paid", "Alimony paid (divorce or separation before 2019)"),
                               ("20", "ira", "IRA Deduction Worksheet"),
                               ("21", "student_loan_interest", "Student Loan Interest Deduction Worksheet")):
-        s.put(line, atl.get(key, 0), source)
+        if line == "15" and sch_se is not None:
+            s.put(line, sch_se["lines"].get("13", {}).get("amount", 0), "Schedule SE, line 13", rounded=True)
+        else:
+            s.put(line, atl.get(key, 0), source)
     s.put("26", sum(s(l) for l in ("11", "12", "13", "14", "15", "16", "17", "18", "19a", "20", "21", "23", "25")),
           "Lines 11 through 23 and 25", rounded=True)
     descriptions = {"8z": "; ".join(sorted({(i.get("description") or i.get("type", "")) for i in other}))[:120]} if other else {}
@@ -194,15 +244,19 @@ def schedule_1(result: dict, income_items: list[dict]) -> dict:
     return {"form": "schedule_1", "lines": s.lines, "descriptions": descriptions, "to_complete": notes}
 
 
-def schedule_2(result: dict) -> dict:
-    """Schedule 2: additional taxes (Part I, line 3 -> 1040 line 17) and other taxes (Part II, line 21 -> line 23)."""
+def schedule_2(result: dict, sch_se: dict | None = None) -> dict:
+    """Schedule 2: additional taxes (Part I, line 3 -> 1040 line 17) and other taxes (Part II, line 21 -> line 23).
+    Line 4 is Schedule SE line 12 when that is given."""
     s = _Lines()
     ptc = result.get("premium_tax_credit") or {}
     s.put("1a", ptc.get("repayment", 0), "Form 8962, line 29")
     s.put("1z", s("1a"), "Lines 1a through 1y", rounded=True)
     s.put("2", (result.get("amt") or {}).get("amt", 0), "Form 6251, line 11")
     s.put("3", s("1z") + s("2"), "Lines 1z and 2", rounded=True)
-    s.put("4", result.get("self_employment_tax", 0), "Schedule SE, line 12")
+    if sch_se is not None:
+        s.put("4", sch_se["lines"].get("12", {}).get("amount", 0), "Schedule SE, line 12", rounded=True)
+    else:
+        s.put("4", result.get("self_employment_tax", 0), "Schedule SE, line 12")
     s.put("11", result.get("additional_medicare", 0), "Form 8959, line 18")
     s.put("12", result.get("niit", 0), "Form 8960, line 17")
     s.put("21", sum(s(l) for l in ("4", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "18", "19")),
@@ -231,6 +285,141 @@ def schedule_3(result: dict) -> dict:
     return {"form": "schedule_3", "lines": s.lines, "descriptions": descriptions, "to_complete": []}
 
 
+SCHEDULE_B_LIMIT = 1500          # Schedule B is required when taxable interest or ordinary dividends are over $1,500
+SCHEDULE_C_LINES = {"advertising": "8", "car_truck": "9", "commissions": "10", "contract_labor": "11",
+                    "depreciation": "13", "insurance": "15", "interest_mortgage": "16a", "interest_other": "16b",
+                    "legal_professional": "17", "office_expense": "18", "rent_lease": "20b", "repairs": "21",
+                    "supplies": "22", "taxes_licenses": "23", "travel": "24a", "meals_50pct": "24b", "utilities": "25",
+                    "wages": "26", "other_expenses": "27b"}
+
+
+def _payer(item: dict, prefix: str) -> str:
+    text = item.get("payer") or item.get("description") or "Payer"
+    return text[len(prefix):] if text.startswith(prefix) else text
+
+
+def schedule_b(income_items: list[dict]) -> dict:
+    """Schedule B: each payer of interest (Part I) and ordinary dividends (Part II), and the foreign account and
+    foreign trust questions (Part III, answered from the header when filling). Line 4 goes to 1040 line 2b and line 6
+    to line 3b. Each payer's amount is rounded on its row and the form adds the rows. There are 14 interest rows and
+    15 dividend rows; more payers than that go on the last row together ("see attached statement")."""
+    s = _Lines()
+    texts: dict[str, str] = {}
+    notes = []
+    for part, kind, prefix, total_line in (("1", "interest", "Interest from ", "2"), ("5", "dividends", "Dividends from ", "6")):
+        rows = [i for i in income_items if i.get("type") == kind]
+        slots = 14 if kind == "interest" else 15
+        if len(rows) > slots:
+            rows = rows[:slots - 1] + [{"description": "Other payers (see attached statement)",
+                                        "amount": sum(i.get("amount", 0) for i in rows[slots - 1:])}]
+            notes.append(f"Schedule B line {part}: attach a statement listing every {kind} payer.")
+        for n, item in enumerate(rows, 1):
+            s.put(f"{part}.{n}", item.get("amount", 0), _item_source(item))
+            texts[f"{part}.{n}.payer"] = _payer(item, prefix)
+        s.put(total_line, sum(s(f"{part}.{n}") for n in range(1, len(rows) + 1)), f"The amounts on line {part}",
+              rounded=True)
+    s.put("4", s("2") - s("3"), "Line 2 minus line 3", rounded=True)
+    return {"form": "schedule_b", "lines": s.lines, "descriptions": {}, "texts": texts, "to_complete": notes}
+
+
+def schedule_c(result: dict, income_items: list[dict]) -> dict | None:
+    """Schedule C, one business: gross receipts (the business income entered on the return plus Forms 1099-NEC),
+    expenses by line, net profit on line 31 (-> Schedule 1 line 3 and Schedule SE line 2). None without business
+    income."""
+    nec = [i for i in income_items if i.get("type") == "self_employment"]
+    c = result.get("schedule_c") or {}
+    if not nec and not c:
+        return None
+    s = _Lines(keep=("31",))
+    s.put("1", c.get("gross_receipts", 0) + sum(i.get("amount", 0) for i in nec),
+          (["Business income entered on the return"] if c.get("gross_receipts") else []) + [_item_source(i) for i in nec])
+    s.put("3", s("1") - s("2"), "Line 1 minus line 2", rounded=True)
+    s.put("4", c.get("cost_of_goods_sold", 0), "Part III, line 42")
+    s.put("5", s("3") - s("4"), "Line 3 minus line 4", rounded=True)
+    s.put("7", s("5") + s("6"), "Lines 5 and 6", rounded=True)
+    expenses = c.get("expenses") or {}
+    for key, line in SCHEDULE_C_LINES.items():
+        s.put(line, expenses.get(key, 0), "Business expenses entered on the return")
+    texts, notes = {}, []
+    if s("27b"):
+        s.put("48", s("27b"), "Part V", rounded=True)
+        s.put("v.1", s("27b"), "Other expenses entered on the return", rounded=True)
+        texts["v.1.description"] = "Other business expenses"
+        notes.append("Schedule C Part V: list the other expenses by type.")
+    s.put("28", sum(s(l) for l in ("8", "9", "10", "11", "12", "13", "14", "15", "16a", "16b", "17", "18", "19",
+                                   "20a", "20b", "21", "22", "23", "24a", "24b", "25", "26", "27a", "27b")),
+          "Lines 8 through 27b", rounded=True)
+    s.put("29", s("7") - s("28"), "Line 7 minus line 28", rounded=True)
+    s.put("30", expenses.get("home_office", 0), "Business use of home (Form 8829 or the simplified method)")
+    s.put("31", s("29") - s("30"), "Line 29 minus line 30", rounded=True)
+    if s("31") < 0:
+        notes.append("Schedule C line 32: say whether all the investment is at risk.")
+    return {"form": "schedule_c", "lines": s.lines, "descriptions": {}, "texts": texts, "to_complete": notes}
+
+
+def schedule_se(result: dict, net_profit: int | None, tax_year: int) -> dict | None:
+    """Schedule SE, worked on the form from Schedule C line 31: 92.35% of the profit (none under $400), Social
+    Security tax on what the wage base leaves after W-2 Social Security wages, Medicare tax on all of it. Line 12 goes
+    to Schedule 2 line 4 and line 13, half of it, to Schedule 1 line 15."""
+    from .tax_data import year_data
+    if not net_profit or net_profit <= 0:
+        return None
+    data = year_data(tax_year)
+    s = _Lines()
+    s.put("2", net_profit, "Schedule C, line 31", rounded=True)
+    s.put("3", s("2"), "Lines 1a, 1b and 2", rounded=True)
+    s.put("4a", Decimal(s("3")) * Decimal(data["se_net_earnings_factor"]), "Line 3 x 92.35%")
+    if s("4a") < data["se_minimum_net_earnings"]:
+        return None
+    s.put("4c", s("4a"), "Lines 4a and 4b", rounded=True)
+    s.put("6", s("4c"), "Lines 4c and 5b", rounded=True)
+    s.put("8a", result.get("social_security_wages", 0), "Forms W-2, boxes 3 and 7")
+    s.put("8d", s("8a"), "Lines 8a, 8b and 8c", rounded=True)
+    s.put("9", max(0, int(data["social_security_wage_base"]) - s("8d")), "Line 7 minus line 8d", rounded=True)
+    s.put("10", Decimal(min(s("6"), s("9"))) * Decimal(data["se_social_security_rate"]), "The smaller of line 6 or 9 x 12.4%")
+    s.put("11", Decimal(s("6")) * Decimal(data["se_medicare_rate"]), "Line 6 x 2.9%")
+    s.put("12", s("10") + s("11"), "Lines 10 and 11", rounded=True)
+    s.put("13", Decimal(s("12")) / 2, "Line 12 x 50%")
+    return {"form": "schedule_se", "lines": s.lines, "descriptions": {}, "texts": {}, "to_complete": []}
+
+
+def _schedule_header(kind: str, header: dict, fields: dict) -> tuple[dict, dict, list]:
+    """Texts, check boxes and to-do notes a schedule takes from the taxpayer's details rather than the numbers."""
+    texts, boxes, notes = {}, {}, []
+    if kind == "schedule_b":
+        answers = {"7a": header.get("foreign_accounts"), "7b": header.get("fincen_114_required"),
+                   "8": header.get("foreign_trust")}
+        if answers["7a"] is False:
+            answers["7b"] = None                  # 7b is answered only after a Yes on 7a
+        for line, answer in answers.items():
+            if answer is not None:
+                boxes[fields["boxes"][line]] = "/1" if answer else "/2"
+        if header.get("foreign_accounts") is None or header.get("foreign_trust") is None:
+            notes.append("Schedule B Part III: answer the foreign account (7a) and foreign trust (8) questions.")
+    if kind == "schedule_c":
+        business = header.get("business") or {}
+        for key in ("description", "code", "name", "ein", "address", "city_state_zip"):
+            if business.get(key):
+                value = str(business[key])
+                texts[fields["header"][key]] = _ssn(value) if key in ("code", "ein") else value
+        method = {"cash": "/1", "accrual": "/2", "other": "/3"}.get(str(business.get("accounting_method", "")).lower())
+        if method:
+            boxes[fields["boxes"]["F"]] = method
+        for key, box in (("material_participation", "G"), ("payments_requiring_1099", "I"), ("filed_1099s", "J")):
+            if business.get(key) is not None:
+                boxes[fields["boxes"][box]] = "/Yes" if business[key] else "/No"
+        if business.get("started_this_year"):
+            boxes[fields["boxes"]["H"]] = "/1"
+        missing = [label for key, label in (("description", "A business or profession"), ("code", "B code"),
+                                            ("accounting_method", "F accounting method"),
+                                            ("material_participation", "G material participation"),
+                                            ("payments_requiring_1099", "I Forms 1099 question"))
+                   if business.get(key) in (None, "")]
+        if missing:
+            notes.append("Schedule C: " + ", ".join(missing) + ".")
+    return texts, boxes, notes
+
+
 def form_1040(result: dict, income_items: list[dict], document_types: dict | None = None) -> dict:
     """The Form 1040 lines of a calculated return, in whole dollars, each with its sources, and the schedules it needs.
 
@@ -241,10 +430,15 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
     document_types = document_types or {}
     f = _Lines(keep=("9", "11a", "11b", "15", "24", "33"))
     to_complete: list[str] = []
-    s1, s2, s3 = schedule_1(result, income_items), schedule_2(result), schedule_3(result)
+    sc = schedule_c(result, income_items)
+    sse = schedule_se(result, sc["lines"].get("31", {}).get("amount", 0) if sc else 0, result.get("tax_year"))
+    s1, s2, s3 = schedule_1(result, income_items, sc, sse), schedule_2(result, sse), schedule_3(result)
     total = lambda schedule, line: schedule["lines"].get(line, {}).get("amount", 0)
 
     by_line = _items_by_line(income_items)
+    interest = sum(i.get("amount", 0) for i in by_line.get("2b", []))
+    dividends = sum(i.get("amount", 0) for i in by_line.get("3b", []))
+    sb = schedule_b(income_items) if max(interest, dividends) > SCHEDULE_B_LIMIT else None
     for line in ("1a", "2b", "3a", "3b", "4b", "5b", "6b"):
         if by_line.get(line):
             f.put(line, sum(i.get("amount", 0) for i in by_line[line]), [_item_source(i) for i in by_line[line]])
@@ -253,6 +447,9 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
         to_complete.append("Line 6b: the taxable part of social security benefits (Social Security Benefits Worksheet) "
                            "is not computed; the full benefit is shown as taxable.")
     f.put("1z", f("1a"), "Line 1a (lines 1b to 1h are not used)", rounded=True)
+    if sb is not None:
+        f.put("2b", total(sb, "4"), "Schedule B, line 4", rounded=True)
+        f.put("3b", total(sb, "6"), "Schedule B, line 6", rounded=True)
 
     capital = result.get("capital_gains") or {}
     seven = capital.get("schedule_d_line", 0) + sum(i.get("amount", 0) for i in by_line.get("7a", []))
@@ -314,7 +511,8 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
     elif f("24") > f("33"):
         f.put("37", f("24") - f("33"), "Line 24 minus line 33", rounded=True)
 
-    schedules = {s["form"]: s for s in (s1, s2, s3) if any(e["amount"] for e in s["lines"].values())}
+    schedules = {s["form"]: s for s in (s1, s2, s3, sb, sc, sse)
+                 if s is not None and (s["form"] == "schedule_c" or any(e["amount"] for e in s["lines"].values()))}
     for schedule in schedules.values():
         to_complete.extend(schedule["to_complete"])
     # The calculator's figures with cents, for the reviewer: the form's own arithmetic may differ by a dollar or two.
@@ -415,12 +613,16 @@ def fill_1040(form: dict, header: dict | None, output_path: str) -> dict:
         stexts = {fields["lines"][line]: f"{entry['amount']:,}" for line, entry in schedule["lines"].items()
                   if entry["amount"] and line in fields["lines"]}
         stexts.update({fields["descriptions"][line]: text for line, text in schedule.get("descriptions", {}).items()})
+        stexts.update({fields["texts"][key]: text for key, text in schedule.get("texts", {}).items()})
+        extra_texts, sboxes, notes = _schedule_header(kind, header, fields)
+        stexts.update(extra_texts)
+        to_complete.extend(notes)
         if names:
             stexts[fields["name"]] = names
         if len(_ssn(header.get("ssn") or "")) == 9:
             digits = _ssn(header["ssn"])
             stexts[fields["ssn"]] = f"{digits[:3]}-{digits[3:5]}-{digits[5:]}"      # an 11-character field, not a comb
-        part = _filled(IRS_DIR / SCHEDULE_FILES[kind][year], SCHEDULE_ROOTS[kind], stexts, {})
+        part = _filled(IRS_DIR / SCHEDULE_FILES[kind][year], SCHEDULE_ROOTS[kind], stexts, sboxes)
         # Every IRS form names its fields the same way (Page1[0].f1_01[0] ...): rename this form's top field so its
         # values stay its own once the forms share one file.
         for top in part._root_object["/AcroForm"]["/Fields"]:
