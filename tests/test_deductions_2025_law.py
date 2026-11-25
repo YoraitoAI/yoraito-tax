@@ -35,8 +35,10 @@ def test_schedule_1a_tips_overtime_car_loan_and_seniors():
     assert schedule_1a(qualified_tips=30000, magi=160000)["tips"] == 24000                    # 10 x $100
     assert schedule_1a(qualified_tips=30000, magi=100000, filing_status="married_filing_separately")["tips"] == 0
     assert schedule_1a(qualified_overtime=30000, magi=200000, filing_status="married_filing_jointly")["overtime"] == 25000
-    assert schedule_1a(car_loan_interest=12000, magi=105500)["car_loan_interest"] == 9000      # 5 x $200
-    assert schedule_1a(seniors=2, magi=160000, filing_status="married_filing_jointly")["seniors"] == pytest.approx(11400)
+    # $200 for each $1,000 or part of $1,000 (Schedule 1-A line 28 rounds up): 5,500 over -> 6 x $200
+    assert schedule_1a(car_loan_interest=12000, magi=105500)["car_loan_interest"] == 8800
+    # each senior's $6,000 less 6% of the 10,000 over $150,000 (lines 35, 36a, 36b): 2 x 5,400
+    assert schedule_1a(seniors=2, magi=160000, filing_status="married_filing_jointly")["seniors"] == pytest.approx(10800)
 
 
 def test_schedule_1a_is_taken_with_the_standard_deduction():

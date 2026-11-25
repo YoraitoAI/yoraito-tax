@@ -307,3 +307,81 @@ def test_schedule_headers_and_questions_are_filled(tmp_path):
     unanswered = fill_1040(form, {"digital_assets": False, "ssn": "400001111"}, str(tmp_path / "u.pdf"))["to_complete"]
     assert any(n.startswith("Schedule B Part III") for n in unanswered)
     assert any(n.startswith("Schedule C: A business or profession") for n in unanswered)
+
+
+
+def _amounts(form, kind):
+    return {line: e["amount"] for line, e in form["schedules"][kind]["lines"].items()}
+
+
+def test_schedule_a_for_an_itemizer():
+    items = [{"type": "wages", "amount": 120000}]
+    result = calculate_full_return("single", items, [], [], tax_year=2025, use_itemized=True, use_standard=False,
+                                   medical_expenses=10000, salt=15000, mortgage_interest=12000, charitable_cash=3000,
+                                   charitable_noncash=800)
+    form = form_1040(result, items)
+    a = _amounts(form, "schedule_a")
+    # medical 10,000 - 7.5% x 120,000 = 1,000; SALT 15,000 under the $40,000 cap; 1,000 + 15,000 + 12,000 + 3,800
+    assert a == {"1": 10000, "2": 120000, "3": 9000, "4": 1000, "5a": 15000, "5d": 15000, "5e": 15000, "7": 15000,
+                 "8a": 12000, "8e": 12000, "10": 12000, "11": 3000, "12": 800, "14": 3800, "17": 31800}
+    assert form["lines"]["12e"] == {"amount": 31800, "from": ["Schedule A, line 17"]}
+    notes = form["schedules"]["schedule_a"]["to_complete"]
+    assert any("line 5" in n for n in notes) and any("Form 8283" in n for n in notes)
+
+
+def test_schedule_a_salt_cap_reduced_over_500000():
+    items = [{"type": "wages", "amount": 550000}]
+    result = calculate_full_return("single", items, [], [], tax_year=2025, use_itemized=True, use_standard=False,
+                                   salt=60000)
+    a = _amounts(form_1040(result, items), "schedule_a")
+    assert (a["5d"], a["5e"]) == (60000, 25000)            # 40,000 - 30% x 50,000
+
+
+def test_schedule_1a_tips_reduced_by_whole_thousands():
+    items = [{"type": "wages", "amount": 160000}]
+    form = form_1040(calculate_full_return("single", items, [], [], tax_year=2025, qualified_tips=30000), items)
+    s = _amounts(form, "schedule_1a")
+    assert {k: s[k] for k in ("4a", "6", "7", "8", "9", "10", "11", "12", "13", "38")} == \
+        {"4a": 30000, "6": 30000, "7": 25000, "8": 160000, "9": 150000, "10": 10000, "11": 10, "12": 1000,
+         "13": 24000, "38": 24000}
+    assert form["lines"]["13b"]["amount"] == 24000
+
+
+def test_schedule_1a_under_the_threshold_skips_the_reduction_lines():
+    items = [{"type": "wages", "amount": 100000}]
+    s = _amounts(form_1040(calculate_full_return("single", items, [], [], tax_year=2025, qualified_tips=5000), items),
+                 "schedule_1a")
+    assert s["13"] == 5000 and "11" not in s and "12" not in s
+
+
+def test_schedule_1a_car_loan_rounds_up_and_seniors_each_lose_6_percent():
+    items = [{"type": "wages", "amount": 205500}]
+    result = calculate_full_return("married_filing_jointly", items, [], [], tax_year=2025, car_loan_interest=12000)
+    s = _amounts(form_1040(result, items), "schedule_1a")
+    assert {k: s[k] for k in ("23", "24", "27", "28", "29", "30")} == \
+        {"23": 12000, "24": 10000, "27": 5500, "28": 6, "29": 1200, "30": 8800}
+    assert result["schedule_1a"]["car_loan_interest"] == 8800
+    items = [{"type": "wages", "amount": 160000}]
+    result = calculate_full_return("married_filing_jointly", items, [], [], tax_year=2025, age_65_plus=True,
+                                   spouse_65_plus=True)
+    s = _amounts(form_1040(result, items), "schedule_1a")
+    assert {k: s[k] for k in ("33", "34", "35", "36a", "36b", "37", "38")} == \
+        {"33": 10000, "34": 600, "35": 5400, "36a": 5400, "36b": 5400, "37": 10800, "38": 10800}
+    assert result["schedule_1a"]["seniors"] == 10800
+
+
+def test_schedules_a_and_1a_in_the_return_file(tmp_path):
+    items = [{"type": "wages", "amount": 98000}]
+    result = calculate_full_return("single", items, [], [], tax_year=2025, use_itemized=True, use_standard=False,
+                                   salt=9000, mortgage_interest=14000, car_loan_interest=3000)
+    form = form_1040(result, items)
+    header = {"first_name": "Rowan", "last_name": "Example", "ssn": "400001111", "digital_assets": False,
+              "vehicle_vin": "1HGCM82633A004352"}
+    done = fill_1040(form, header, str(tmp_path / "r.pdf"))
+    assert done["forms"] == ["1040", "schedule_1a", "schedule_a"]
+    assert not any("VIN" in n for n in done["to_complete"])
+    values = {k: v.get("/V") for k, v in PdfReader(done["path"]).get_fields().items()}
+    assert values["ScheduleA_form1[0].Page1[0].f1_30[0]"] == "23,000"                                 # line 17
+    assert values["Schedule1A_form1[0].Page2[0].Table_Line22[0].Line22a[0].VIN-1_Comb[0].f2_01[0]"] == "1HGCM82633A004352"
+    assert values["Schedule1A_form1[0].Page2[0].f2_23[0]"] == "3,000"                                 # line 38
+    assert values["topmostSubform[0].Page2[0].f2_04[0]"] == "3,000"                                   # 1040 line 13b

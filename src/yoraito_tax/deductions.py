@@ -58,6 +58,8 @@ def calculate_itemized_deductions(
              charitable_total + casualty_deduction + other_deductions)
 
     return {
+        "medical_expenses": round(medical_expenses, 2),
+        "mortgage_interest_paid": round(mortgage_interest, 2),
         "medical": round(medical_deduction, 2),
         "medical_threshold": round(medical_threshold, 2),
         "salt": round(salt_capped, 2),
@@ -80,9 +82,9 @@ def schedule_1a(qualified_tips: float = 0.0, qualified_overtime: float = 0.0, ca
 
     Tips up to $25,000 and overtime premium up to $12,500 ($25,000 joint), each reduced by $100 for each $1,000 of
     MAGI over $150,000 ($300,000 joint), not available when married filing separately; car loan interest up to $10,000,
-    reduced by $200 for each $1,000 over $100,000 ($200,000 joint); $6,000 for each taxpayer or spouse 65 or older,
-    reduced by 6% of MAGI over $75,000 ($150,000 joint), not available when married filing separately. The reductions
-    count whole $1,000s of excess.
+    reduced by $200 for each $1,000 or part of $1,000 over $100,000 ($200,000 joint); $6,000 for each taxpayer or spouse
+    65 or older, each reduced by 6% of MAGI over $75,000 ($150,000 joint), not available when married filing
+    separately. The tips and overtime reductions count whole $1,000s of excess.
     """
     import math
     from .tax_data import by_status, year_data
@@ -92,19 +94,22 @@ def schedule_1a(qualified_tips: float = 0.0, qualified_overtime: float = 0.0, ca
         return {"tips": 0.0, "overtime": 0.0, "car_loan_interest": 0.0, "seniors": 0.0, "total": 0.0}
     separate = status == "married_filing_separately"
 
-    def reduced(amount, rule, cap):
+    def reduced(amount, rule, cap, round_up=False):
         over = max(0.0, magi - by_status(rule["phaseout_start"], status))
-        return max(0.0, min(amount, cap) - math.floor(over / 1000) * rule["reduce_per_1000"])
+        thousands = math.ceil(over / 1000) if round_up else math.floor(over / 1000)
+        return max(0.0, min(amount, cap) - thousands * rule["reduce_per_1000"])
 
     tips = 0.0 if separate else reduced(qualified_tips, data["qualified_tips"], data["qualified_tips"]["max"])
     overtime = 0.0 if separate else reduced(qualified_overtime, data["qualified_overtime"],
                                             by_status(data["qualified_overtime"]["max"], status))
-    car = reduced(car_loan_interest, data["car_loan_interest"], data["car_loan_interest"]["max"])
+    # § 163(h)(4)(C): $200 for each $1,000 "or portion thereof" (Schedule 1-A line 28 rounds up)
+    car = reduced(car_loan_interest, data["car_loan_interest"], data["car_loan_interest"]["max"], round_up=True)
     senior_rule = data["senior"]
     senior = 0.0
     if seniors and not separate:
         over = max(0.0, magi - by_status(senior_rule["phaseout_start"], status))
-        senior = max(0.0, seniors * senior_rule["per_person"] - float(senior_rule["phaseout_rate"]) * over)
+        # each senior's $6,000 is reduced on its own (Schedule 1-A lines 35, 36a and 36b)
+        senior = seniors * max(0.0, senior_rule["per_person"] - float(senior_rule["phaseout_rate"]) * over)
     total = tips + overtime + car + senior
     return {"tips": round(tips, 2), "overtime": round(overtime, 2), "car_loan_interest": round(car, 2),
             "seniors": round(senior, 2), "total": round(total, 2)}
