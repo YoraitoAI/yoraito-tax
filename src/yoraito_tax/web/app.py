@@ -40,16 +40,7 @@ def classic():
     return HTMLResponse(content=(static_dir / "classic.html").read_text(encoding="utf-8"))
 
 
-# The questions the IRS forms ask that no document answers, and the form each belongs to
-QUESTIONS = [
-    ("digital_assets", "1040", "At any time during the year, did you receive, sell, exchange or otherwise dispose of a "
-                               "digital asset?"),
-    ("foreign_accounts", "schedule_b", "Did you have a financial interest in or signature authority over a financial "
-                                       "account in a foreign country?"),
-    ("foreign_trust", "schedule_b", "Did you receive a distribution from, or were you the grantor of or transferor to, "
-                                    "a foreign trust?"),
-    ("qof_disposal", "schedule_d", "Did you dispose of any investment in a qualified opportunity fund?"),
-]
+from yoraito_tax.returns import RETURN_QUESTIONS as QUESTIONS  # noqa: E402  (the questions no document answers)
 
 
 @app.get("/api/returns")
@@ -115,6 +106,43 @@ def answer_questions(return_id: str, payload: dict = Body(default={})):
     finally:
         store.close()
     return JSONResponse(content=answers)
+
+
+@app.get("/api/bulk/clients")
+def bulk_clients(year: int | None = None):
+    """Every client's return with its stage: needs_documents, to_review, questions, ready, exported."""
+    from yoraito_tax.bulk import client_list
+    store = TaxStore()
+    try:
+        return JSONResponse(content=client_list(store, year))
+    finally:
+        store.close()
+
+
+@app.get("/api/bulk/queue")
+def bulk_queue(year: int | None = None):
+    """Documents still to review, across clients."""
+    from yoraito_tax.bulk import review_queue
+    store = TaxStore()
+    try:
+        return JSONResponse(content=review_queue(store, year))
+    finally:
+        store.close()
+
+
+@app.post("/api/bulk/export")
+def bulk_export_endpoint(payload: dict = Body(default={})):
+    """{"return_ids": [...] (default: every ready return), "include_evidence": true}: a ZIP of the IRS forms,
+    evidence packs, summary.csv and result.json."""
+    from fastapi.responses import Response
+    from yoraito_tax.bulk import bulk_export_zip
+    store = TaxStore()
+    try:
+        data = bulk_export_zip(store, payload.get("return_ids") or None, bool(payload.get("include_evidence", True)))
+    finally:
+        store.close()
+    return Response(content=data, media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="yoraito-tax-export.zip"'})
 
 
 @app.post("/api/taxpayer")

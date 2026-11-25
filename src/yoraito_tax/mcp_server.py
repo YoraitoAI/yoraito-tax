@@ -203,12 +203,14 @@ def tax_generate_forms(return_id: str, output_path: str = "return.pdf") -> str:
         from yoraito_tax.forms import available_years
         from yoraito_tax.report import generate_1040_pdf, official_1040
         if (store.return_year(return_id) or 2025) in available_years():
-            done = official_1040(store, return_id, output_path)
+            from yoraito_tax.safety import output_path as safe_output
+            done = official_1040(store, return_id, str(safe_output(output_path, "return.pdf")))
             store.close()
             return json.dumps({"status": "generated", "path": done["path"], "form": "IRS Form 1040",
                                "forms": done["forms"], "lines": done["lines"], "schedules": done["schedules"],
                                "to_complete": done["to_complete"]}, indent=2)
-        path = generate_1040_pdf(store, return_id, output_path)
+        from yoraito_tax.safety import output_path as safe_output
+        path = generate_1040_pdf(store, return_id, str(safe_output(output_path, "return.pdf")))
         store.close()
         return json.dumps({"status": "generated", "path": path, "form": "summary"}, indent=2)
     except Exception as e:
@@ -222,7 +224,8 @@ def tax_export(return_id: str, output_path: str = "evidence") -> str:
     store = TaxStore()
     try:
         from yoraito_tax.report import generate_evidence_pack
-        path = generate_evidence_pack(store, return_id, output_path)
+        from yoraito_tax.safety import output_path as safe_output
+        path = generate_evidence_pack(store, return_id, str(safe_output(output_path, "evidence")))
         store.close()
         return json.dumps({"status": "exported", "path": path}, indent=2)
     except Exception as e:
@@ -343,6 +346,35 @@ def tax_update_instructions() -> str:
     from yoraito_tax.tax_data import get_update_instructions
     return get_update_instructions()
 
+
+
+@tool(READ)
+def tax_bulk_status(year: int = 0) -> str:
+    """Every client's return and its stage (needs_documents, to_review, questions, ready, exported), and the
+    documents still to review across clients."""
+    from yoraito_tax.bulk import client_list, review_queue
+    store = TaxStore()
+    try:
+        out = {"clients": client_list(store, year or None), "review_queue": review_queue(store, year or None)}
+    finally:
+        store.close()
+    return json.dumps(out, indent=2, default=str)
+
+
+@tool(WRITE)
+def tax_bulk_export(return_ids: list[str] | None = None, include_evidence: bool = True) -> str:
+    """Export the IRS forms (and evidence packs) of ready returns (default: all of them) into a new folder under the
+    app's exports folder, with summary.csv. Returns that are not ready are listed as skipped."""
+    from datetime import datetime
+    from yoraito_core.paths import app_dir
+    from yoraito_tax.bulk import bulk_export
+    folder = app_dir("tax") / "exports" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    store = TaxStore()
+    try:
+        out = bulk_export(store, return_ids or None, str(folder), include_evidence)
+    finally:
+        store.close()
+    return json.dumps(out, indent=2, default=str)
 
 
 @tool(READ)

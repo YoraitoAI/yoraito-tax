@@ -75,6 +75,23 @@ def authorised_folder(directory: str) -> Path:
                           "add the folder to YORAITO_TAX_INGEST_DIRS.")
 
 
+def output_path(requested: str, default_name: str) -> Path:
+    """Where a file asked for by an AI client may be written: inside the app's exports folder
+    (app_dir("tax")/exports) or an authorised folder (YORAITO_TAX_INGEST_DIRS); anything else is written to the exports
+    folder under its file name."""
+    exports = app_dir("tax") / "exports"
+    exports.mkdir(parents=True, exist_ok=True)
+    path = Path(requested or default_name)
+    if not path.is_absolute():
+        path = exports / path
+    resolved = path.resolve()
+    for root in [exports.resolve()] + ingest_roots():
+        if resolved == root or root in resolved.parents:
+            resolved.parent.mkdir(parents=True, exist_ok=True)
+            return resolved
+    return exports / (path.name or default_name)
+
+
 def xml_text(value) -> str:
     """Text for an XML element or attribute: &, <, > and quotes escaped."""
     return escape(str(value if value is not None else ""), {'"': "&quot;", "'": "&apos;"})

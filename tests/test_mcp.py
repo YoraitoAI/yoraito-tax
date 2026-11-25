@@ -28,7 +28,8 @@ def test_list_tools():
         assert "tax_review_document" in names                 # the review step (one ingest path)
         assert "tax_ask" in names                               # Yoraito AI on a return
         assert "tax_history" in names                           # return versions on core storage
-        assert len(names) == 25
+        assert {"tax_bulk_status", "tax_bulk_export"} <= set(names)   # bulk mode
+        assert len(names) == 27
     asyncio.run(main())
 
 

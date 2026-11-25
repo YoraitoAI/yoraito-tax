@@ -18,6 +18,17 @@ from .calculator import calculate_full_return
 from .ingest import deductions_from_document, items_from_document
 from .models import Document, DocumentType
 
+# The questions the IRS forms ask that no document answers: (key, the form that asks, the question)
+RETURN_QUESTIONS = [
+    ("digital_assets", "1040", "At any time during the year, did you receive, sell, exchange or otherwise dispose of a "
+                               "digital asset?"),
+    ("foreign_accounts", "schedule_b", "Did you have a financial interest in or signature authority over a financial "
+                                       "account in a foreign country?"),
+    ("foreign_trust", "schedule_b", "Did you receive a distribution from, or were you the grantor of or transferor to, "
+                                    "a foreign trust?"),
+    ("qof_disposal", "schedule_d", "Did you dispose of any investment in a qualified opportunity fund?"),
+]
+
 # Deduction types that come from documents (ingest.deductions_from_document) and go to calculator inputs, not to the
 # old flat deductions list.
 DOCUMENT_DEDUCTIONS = ("mortgage_interest", "mortgage_points", "student_loan_interest", "qualified_tuition",

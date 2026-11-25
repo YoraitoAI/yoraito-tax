@@ -76,6 +76,7 @@
     <h1>yoraito-tax</h1>
     <div class="sub">US individual returns, on this computer. <a href="/classic">Classic page</a></div>
     <button class="btn" id="new-return">New return</button>
+    <button class="btn ghost" id="all-clients">All clients</button>
     <div class="returns" id="returns"></div>
   </aside>
   <main id="main"><div class="empty">Choose a return, or start a new one.</div></main>
@@ -260,6 +261,48 @@ function exportTab() {
   $("pack").onclick = () => download("/api/export-evidence", `evidence-${current.id}.zip`).catch(e => toast(e.message));
 }
 
+const STAGES = {needs_documents: ["needs documents", "warn"], to_review: ["to review", "warn"],
+                questions: ["questions open", "warn"], ready: ["ready", "ok"], exported: ["exported", "ok"],
+                error: ["error", "warn"]};
+
+async function allClients() {
+  current = null;
+  document.querySelectorAll(".ret").forEach(b => b.classList.remove("on"));
+  const clients = await (await api("/api/bulk/clients")).json();
+  const queue = await (await api("/api/bulk/queue")).json();
+  const stage = c => STAGES[c.stage] || [c.stage, "warn"];
+  $("main").innerHTML = `
+    <div class="head"><div><h2>All clients</h2><div class="meta">${clients.length} return${clients.length === 1 ? "" : "s"} · ${queue.length} document${queue.length === 1 ? "" : "s"} to review</div></div>
+      <button class="btn" id="export-selected">Export selected</button></div>
+    <div class="panel"><table><thead><tr><th><input type="checkbox" id="pick-all" aria-label="Select every ready return"></th>
+      <th>Client</th><th>Year</th><th>Stage</th><th class="num">Refund / owed</th></tr></thead><tbody>
+      ${clients.map(c => `<tr><td><input type="checkbox" data-pick="${c.return_id}" ${c.stage === "ready" || c.stage === "exported" ? "" : "disabled"} aria-label="Export ${esc(c.name)}"></td>
+        <td><a href="#" data-open="${c.return_id}">${esc(c.name)}</a></td><td>${c.year}</td>
+        <td><span class="chip ${stage(c)[1]}">${esc(stage(c)[0])}</span>${(c.open_questions || []).length ? ` <span class="src">${c.open_questions.length} question(s)</span>` : ""}</td>
+        <td class="num">${c.refund_or_owed != null ? money(c.refund_or_owed) : ""}</td></tr>`).join("")
+        || `<tr><td colspan="5" class="src">No returns yet.</td></tr>`}</tbody></table></div>
+    <h3 style="margin:18px 0 8px">Review queue</h3>
+    <div class="panel"><table><thead><tr><th>Document</th><th>Client</th><th>Type</th><th class="num">Values</th><th class="num">Proposals</th></tr></thead><tbody>
+      ${queue.map(d => `<tr class="click" data-queue="${d.return_id}|${d.doc_id}"><td>${esc(d.doc_id)}</td><td>${esc(d.name)}</td>
+        <td>${esc(d.type.toUpperCase().replace("_", "-"))}</td><td class="num">${d.values}</td><td class="num">${d.proposals}</td></tr>`).join("")
+        || `<tr><td colspan="5" class="src">Nothing to review.</td></tr>`}</tbody></table></div>`;
+  document.querySelectorAll("[data-open]").forEach(a => a.onclick = e => { e.preventDefault(); tab = "documents"; openReturn(a.dataset.open); });
+  document.querySelectorAll("[data-queue]").forEach(tr => tr.onclick = () => {
+    const [rid, doc] = tr.dataset.queue.split("|"); tab = "documents"; openDoc = doc; openReturn(rid);
+  });
+  $("pick-all").onchange = e => document.querySelectorAll("[data-pick]:not(:disabled)").forEach(c => c.checked = e.target.checked);
+  $("export-selected").onclick = async () => {
+    const ids = [...document.querySelectorAll("[data-pick]:checked")].map(c => c.dataset.pick);
+    if (!ids.length) return toast("Tick the ready returns to export.");
+    const blob = await (await api("/api/bulk/export", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({return_ids: ids})})).blob();
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "yoraito-tax-export.zip"; a.click();
+    toast(`Exported ${ids.length} return(s)`);
+    allClients().catch(e => toast(e.message));
+  };
+}
+
+$("all-clients").onclick = () => allClients().catch(e => toast(e.message));
 $("new-return").onclick = () => $("new-dialog").showModal();
 $("new-form").onsubmit = async e => {
   if (e.submitter && e.submitter.value === "cancel") return;

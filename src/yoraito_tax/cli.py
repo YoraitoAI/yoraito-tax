@@ -94,12 +94,18 @@ def main(argv=None):
     bulk_create.add_argument("--taxpayer-ids", nargs="+", required=True, help="Taxpayer IDs (one per file)")
     bulk_create.add_argument("--year", type=int, required=True, help="Tax year")
 
+    bulk_clients = bulk_sub.add_parser("clients", help="Every client's return and its stage")
+    bulk_clients.add_argument("--year", type=int, default=None)
+    bulk_queue = bulk_sub.add_parser("queue", help="Documents still to review, across clients")
+    bulk_queue.add_argument("--year", type=int, default=None)
     bulk_status = bulk_sub.add_parser("status", help="Check bulk batch status")
     bulk_status.add_argument("batch_id")
 
     bulk_export = bulk_sub.add_parser("export", help="Export all returns in a batch as PDFs")
     bulk_export.add_argument("batch_id")
     bulk_export.add_argument("--out-dir", default="bulk_output")
+    bulk_export.add_argument("--force", action="store_true",
+                             help="Also export returns that are not ready (documents to review, questions open)")
 
     # workpapers
     wp = sub.add_parser("workpapers", help="Build document checklist and workpapers")
@@ -422,16 +428,40 @@ def main(argv=None):
             print(f"  [{item['status']}] {item['taxpayer_name']} - {item['return_id']}")
 
     elif args.cmd == "bulk" and args.action == "export":
-        import os
-        os.makedirs(args.out_dir, exist_ok=True)
+        # Used to print file names without writing anything; now writes each ready return's IRS forms and evidence pack
+        from .bulk import bulk_export
         store = TaxStore()
         items = store.get_bulk_items(args.batch_id)
+        result = bulk_export(store, [i["return_id"] for i in items], args.out_dir, force=args.force)
+        for e in result["exported"]:
+            for item in items:
+                if item["return_id"] == e["return_id"]:
+                    store.update_bulk_item(item["id"], "exported")
         store.close()
-        print(f"Exporting {len(items)} returns to {args.out_dir}/")
-        for item in items:
-            out_path = os.path.join(args.out_dir, f"{item['taxpayer_name'].replace(' ', '_')}.pdf")
-            print(f"  {item['taxpayer_name']} -> {out_path}")
-        print("Bulk export complete.")
+        for e in result["exported"]:
+            print(f"  {e['name']} -> {', '.join(e['files'])}")
+        for s in result["skipped"]:
+            print(f"  skipped {s.get('name', s['return_id'])}: {s['reason']}")
+        print(f"Exported {len(result['exported'])} return(s) to {result['out_dir']} (summary.csv lists them).")
+
+    elif args.cmd == "bulk" and args.action == "clients":
+        from .bulk import client_list
+        store = TaxStore()
+        clients = client_list(store, args.year)
+        store.close()
+        for c in clients:
+            money = f"{'refund' if c.get('refund_or_owed', 0) >= 0 else 'owes'} {abs(c.get('refund_or_owed', 0)):,.0f}"
+            print(f"  [{c['stage']}] {c['name']} {c['year']} ({c['return_id']}) {money}")
+
+    elif args.cmd == "bulk" and args.action == "queue":
+        from .bulk import review_queue
+        store = TaxStore()
+        queue = review_queue(store, args.year)
+        store.close()
+        for d in queue:
+            print(f"  {d['doc_id']} {d['type']} for {d['name']} ({d['values']} values, {d['proposals']} proposals) "
+                  f"-> yoraito-tax review {d['doc_id']}")
+        print(f"{len(queue)} document(s) to review.")
 
     elif args.cmd == "workpapers":
         store = TaxStore()
