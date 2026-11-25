@@ -1030,3 +1030,11 @@ uv run pytest -q
 
 Every test runs with its own data folder and with no AI model (`tests/conftest.py`). A test that needs a model replaces
 `get_llm_call` itself, so results do not depend on what is running on the machine.
+
+## Tax years
+
+The calculators read every figure from `src/yoraito_tax/tax_data.py`, by the return's tax year. Supported: 2025 (as
+amended by P.L. 119-21 of 4 July 2025) and 2026. Each value names its source: Rev. Proc. 2024-40, Rev. Proc. 2025-32,
+P.L. 119-21, the Internal Revenue Code or the SSA. `yoraito-tax tax-data --validate 2026` checks that the tax at the top
+of each bracket matches the figure the revenue procedure prints. A year that is not in the table is refused rather than
+calculated with another year's figures. `get_update_instructions()` says how to add a year.

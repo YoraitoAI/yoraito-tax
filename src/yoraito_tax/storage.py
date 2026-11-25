@@ -280,6 +280,12 @@ class TaxStore:
         cols = [d[0] for d in self.conn.description]
         return [dict(zip(cols, r)) for r in rows]
 
+    def return_year(self, return_id: str) -> int | None:
+        """The tax year of a return (from its tax_years row), or None when the return or its year is not found."""
+        row = self.conn.execute("SELECT y.year FROM tax_returns r JOIN tax_years y ON y.id = r.tax_year_id WHERE r.id = ?",
+                                [return_id]).fetchone()
+        return int(row[0]) if row and row[0] is not None else None
+
     def close(self):
         self.conn.close()
 

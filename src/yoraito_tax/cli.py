@@ -250,6 +250,7 @@ def main(argv=None):
             credits_list=credits,
             use_standard=True,
             state=args.state,
+            tax_year=store.return_year(args.return_id) or 2025,
         )
 
         # Save calculations

@@ -25,15 +25,16 @@ def test_federal_tax_zero():
 
 
 def test_standard_deduction_single():
-    assert calculate_standard_deduction("single") == 15000
+    # P.L. 119-21 raised the 2025 amounts from $15,000 / $30,000 (Rev. Proc. 2025-32 section 3.01).
+    assert calculate_standard_deduction("single") == 15750
 
 
 def test_standard_deduction_mfj():
-    assert calculate_standard_deduction("married_filing_jointly") == 30000
+    assert calculate_standard_deduction("married_filing_jointly") == 31500
 
 
 def test_standard_deduction_age_65():
-    assert calculate_standard_deduction("single", age_65_plus=True) == 17000
+    assert calculate_standard_deduction("single", age_65_plus=True) == 17750
 
 
 def test_self_employment_tax():
@@ -43,7 +44,7 @@ def test_self_employment_tax():
 
 
 def test_ctc():
-    assert calculate_ctc(2, 100000, "single") == 4000
+    assert calculate_ctc(2, 100000, "single") == 4400   # $2,200 per child for 2025 (P.L. 119-21)
     assert calculate_ctc(1, 250000, "single") == 0  # 1 child, $250K AGI → fully phased out
     assert calculate_ctc(1, 300000, "single") == 0  # 1 child, $300K AGI → fully phased out
 
@@ -58,7 +59,7 @@ def test_full_return_simple():
     result = calculate_full_return("single", income_items, [], [], use_standard=True)
     assert result["total_income"] == 75000
     assert result["agi"] == 75000
-    assert result["taxable_income"] == 60000  # 75000 - 15000
+    assert result["taxable_income"] == 59250  # 75000 - 15750 (2025 standard deduction)
     assert result["federal_tax"] > 0
     assert result["refund_or_owed"] < 0  # owes money (no withholding)
 

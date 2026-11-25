@@ -135,17 +135,22 @@ def calculate(return_id: str = Form(...), state: str = Form("")):
     income_items = store.get_income_items(return_id)
     deductions = store.get_deductions(return_id)
     credits = store.get_credits(return_id)
+    tax_year = store.return_year(return_id) or 2025
     store.close()
 
     from yoraito_tax.calculator import calculate_full_return
-    result = calculate_full_return(
-        filing_status=ret_data["filing_status"],
-        income_items=income_items,
-        deductions_list=deductions,
-        credits_list=credits,
-        use_standard=True,
-        state=state,
-    )
+    try:
+        result = calculate_full_return(
+            filing_status=ret_data["filing_status"],
+            income_items=income_items,
+            deductions_list=deductions,
+            credits_list=credits,
+            use_standard=True,
+            state=state,
+            tax_year=tax_year,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
     return JSONResponse(content=result)
 
 

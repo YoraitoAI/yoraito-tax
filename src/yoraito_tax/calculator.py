@@ -7,9 +7,13 @@ from .state_tax import calculate_state_tax
 from .deductions import calculate_itemized_deductions, calculate_above_the_line, calculate_capital_gains
 from .self_employment import calculate_schedule_c, calculate_rental_income, calculate_retirement_distribution
 from typing import Any
+from . import tax_data
+from .tax_data import by_status, bracket_tax, table_status, year_data
+
+DEFAULT_TAX_YEAR = 2025
 
 # 2025 Tax Brackets (for 2025 tax year, filed in 2026)
-# Source: IRS Rev. Proc. 2024-40
+# Source: IRS Rev. Proc. 2024-40. Kept for code that imports it; the calculator reads tax_data by the return's year.
 TAX_BRACKETS_2025 = {
     "single": [
         (11925, Decimal("0.10")),
@@ -58,14 +62,9 @@ TAX_BRACKETS_2025 = {
     ],
 }
 
-# 2025 Standard Deduction
-STANDARD_DEDUCTION_2025 = {
-    "single": Decimal("15000"),
-    "married_filing_jointly": Decimal("30000"),
-    "married_filing_separately": Decimal("15000"),
-    "head_of_household": Decimal("22500"),
-    "qualifying_surviving_spouse": Decimal("30000"),
-}
+# 2025 Standard Deduction, as P.L. 119-21 set it (Rev. Proc. 2025-32 section 3.01). Kept for code that imports it.
+STANDARD_DEDUCTION_2025 = {status: Decimal(by_status(year_data(2025)["standard_deduction"], status))
+                           for status in tax_data.STATUSES}
 
 # Additional standard deduction for age 65+ or blind
 ADDITIONAL_STANDARD_DEDUCTION_2025 = {
@@ -77,13 +76,14 @@ ADDITIONAL_STANDARD_DEDUCTION_2025 = {
 }
 
 
-def calculate_federal_tax(taxable_income: float, filing_status: str) -> tuple[float, float, list[dict]]:
-    """Calculate federal income tax using progressive brackets.
+def calculate_federal_tax(taxable_income: float, filing_status: str, tax_year: int = DEFAULT_TAX_YEAR) -> tuple[float, float, list[dict]]:
+    """Calculate federal income tax using the progressive brackets of the tax year (tax_data).
 
     Returns: (total_tax, marginal_rate, bracket_breakdown)
     """
     income = Decimal(str(taxable_income))
-    brackets = TAX_BRACKETS_2025.get(filing_status, TAX_BRACKETS_2025["single"])
+    tops = year_data(tax_year)["brackets"][table_status(filing_status)]
+    brackets = [(top, Decimal(rate)) for top, rate in zip(tops + [float("inf")], tax_data.RATES)]
 
     total_tax = Decimal("0")
     prev_limit = Decimal("0")
@@ -118,16 +118,20 @@ def calculate_federal_tax(taxable_income: float, filing_status: str) -> tuple[fl
     return float(total_tax), float(marginal_rate), breakdown
 
 
-def calculate_standard_deduction(filing_status: str, age_65_plus: bool = False, blind: bool = False) -> float:
-    """Calculate standard deduction."""
-    base = STANDARD_DEDUCTION_2025.get(filing_status, Decimal("15000"))
-    additional = Decimal("0")
-    if age_65_plus or blind:
-        add = ADDITIONAL_STANDARD_DEDUCTION_2025.get(filing_status, Decimal("2000"))
-        additional += add
-    if age_65_plus and blind:
-        additional += ADDITIONAL_STANDARD_DEDUCTION_2025.get(filing_status, Decimal("2000"))
-    return float(base + additional)
+def calculate_standard_deduction(filing_status: str, age_65_plus: bool = False, blind: bool = False,
+                                 tax_year: int = DEFAULT_TAX_YEAR, spouse_65_plus: bool = False,
+                                 spouse_blind: bool = False) -> float:
+    """Standard deduction for the tax year: the basic amount plus the additional amount for each of age 65 or over and
+    blindness, for the taxpayer and (on a joint return) the spouse. The additional amount is the married figure unless
+    the taxpayer is unmarried and not a surviving spouse (§ 63(f))."""
+    data = year_data(tax_year)
+    base = Decimal(by_status(data["standard_deduction"], filing_status))
+    unmarried = filing_status in (tax_data.SINGLE, tax_data.HOH)
+    per_item = Decimal(data["additional_aged_blind"]["unmarried" if unmarried else "married"])
+    items = int(age_65_plus) + int(blind)
+    if filing_status == tax_data.MFJ:
+        items += int(spouse_65_plus) + int(spouse_blind)
+    return float(base + per_item * items)
 
 
 def calculate_self_employment_tax(net_profit: float) -> tuple[float, float]:
@@ -150,10 +154,9 @@ def calculate_effective_rate(total_tax: float, total_income: float) -> float:
     return round(total_tax / total_income * 100, 2)
 
 
-def calculate_ctc(num_qualifying_children: int, agi: float, filing_status: str) -> float:
-    """Calculate Child Tax Credit (2025)."""
-    # CTC is $2,000 per qualifying child under 17
-    base_credit = num_qualifying_children * 2000
+def calculate_ctc(num_qualifying_children: int, agi: float, filing_status: str, tax_year: int = DEFAULT_TAX_YEAR) -> float:
+    """Calculate Child Tax Credit: the tax year's amount per qualifying child under 17 ($2,200 for 2025 and 2026)."""
+    base_credit = num_qualifying_children * year_data(tax_year)["child_tax_credit"]["per_child"]
     # Phase-out starts at $200K (single) / $400K (MFJ)
     phase_out_threshold = 400000 if filing_status == "married_filing_jointly" else 200000
     if agi > phase_out_threshold:
@@ -223,11 +226,14 @@ def calculate_full_return(
     rental_expenses: float = 0.0,
     # Itemized vs standard
     use_itemized: bool = False,
+    # The return's tax year: every figure comes from tax_data for this year
+    tax_year: int = DEFAULT_TAX_YEAR,
 ) -> dict:
     """Calculate a full tax return.
 
     Returns a dict with all calculations, line items, and summary.
     """
+    year_data(tax_year)                  # refuse an unsupported year before calculating anything
     calculations = []
 
     # Total income
@@ -281,7 +287,7 @@ def calculate_full_return(
         )
         deduction_amount = itemized["total_itemized"]
     elif use_standard:
-        deduction_amount = calculate_standard_deduction(filing_status, age_65_plus, blind)
+        deduction_amount = calculate_standard_deduction(filing_status, age_65_plus, blind, tax_year)
     else:
         deduction_amount = sum(d.get("amount", 0) for d in deductions_list if not d.get("type", "").startswith("adjustment_"))
 
@@ -298,7 +304,7 @@ def calculate_full_return(
     calculations.append({"line": "15", "description": "Taxable income", "amount": taxable_income})
 
     # Federal tax
-    federal_tax, marginal_rate, bracket_breakdown = calculate_federal_tax(taxable_income, filing_status)
+    federal_tax, marginal_rate, bracket_breakdown = calculate_federal_tax(taxable_income, filing_status, tax_year)
     calculations.append({"line": "16", "description": "Federal income tax", "amount": federal_tax})
 
     # Self-employment tax (from Schedule C or income items)
@@ -340,7 +346,7 @@ def calculate_full_return(
         total_credits += credit.get("amount", 0)
 
     # CTC (if not already in credits_list)
-    ctc = calculate_ctc(num_qualifying_children, agi, filing_status)
+    ctc = calculate_ctc(num_qualifying_children, agi, filing_status, tax_year)
     if ctc > 0 and not any(c.get("type") == "ctc" for c in credits_list):
         total_credits += ctc
         calculations.append({"line": "19", "description": "Child Tax Credit", "amount": ctc})
@@ -375,6 +381,7 @@ def calculate_full_return(
 
     return {
         "filing_status": filing_status,
+        "tax_year": tax_year,
         "total_income": total_income,
         "agi": agi,
         "taxable_income": taxable_income,
