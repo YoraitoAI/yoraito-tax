@@ -15,16 +15,18 @@ def test_itemized_basic():
         charitable_cash=3000,
     )
     assert result["medical"] == 4000.0  # 10000 - 80000*0.075
-    assert result["salt"] == 10000.0  # capped
+    assert result["salt"] == 12000.0  # under the 2025 cap of $40,000 (P.L. 119-21)
     assert result["mortgage"] == 8000.0
     assert result["charitable_cash"] == 3000.0
     assert result["total_itemized"] > 0
 
 
 def test_itemized_salt_cap():
+    # 2025 cap is $40,000 under P.L. 119-21 (was $10,000)
     result = calculate_itemized_deductions(salt=15000, agi=100000)
-    assert result["salt"] == 10000.0
+    assert result["salt"] == 15000.0
     assert result["salt_uncapped"] == 15000.0
+    assert calculate_itemized_deductions(salt=50000, agi=100000)["salt"] == 40000.0
 
 
 def test_itemized_medical_threshold():

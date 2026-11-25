@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal, ROUND_HALF_UP
 from .state_tax import calculate_state_tax
-from .deductions import calculate_itemized_deductions, calculate_above_the_line, calculate_capital_gains
+from .deductions import calculate_itemized_deductions, calculate_above_the_line, calculate_capital_gains, schedule_1a
 from .self_employment import calculate_schedule_c, calculate_rental_income, calculate_retirement_distribution
 from typing import Any
 from . import tax_data
@@ -120,12 +120,17 @@ def calculate_federal_tax(taxable_income: float, filing_status: str, tax_year: i
 
 def calculate_standard_deduction(filing_status: str, age_65_plus: bool = False, blind: bool = False,
                                  tax_year: int = DEFAULT_TAX_YEAR, spouse_65_plus: bool = False,
-                                 spouse_blind: bool = False) -> float:
+                                 spouse_blind: bool = False, dependent_earned_income: float | None = None) -> float:
     """Standard deduction for the tax year: the basic amount plus the additional amount for each of age 65 or over and
     blindness, for the taxpayer and (on a joint return) the spouse. The additional amount is the married figure unless
     the taxpayer is unmarried and not a surviving spouse (§ 63(f))."""
     data = year_data(tax_year)
     base = Decimal(by_status(data["standard_deduction"], filing_status))
+    if dependent_earned_income is not None:
+        # Someone another taxpayer can claim: the greater of $1,350 and earned income plus $450, no more than the
+        # basic amount (§ 63(c)(5)); the aged and blind amounts are still added.
+        dep = data["dependent_standard_deduction"]
+        base = min(base, max(Decimal(dep["minimum"]), Decimal(str(dependent_earned_income)) + Decimal(dep["earned_income_plus"])))
     unmarried = filing_status in (tax_data.SINGLE, tax_data.HOH)
     per_item = Decimal(data["additional_aged_blind"]["unmarried" if unmarried else "married"])
     items = int(age_65_plus) + int(blind)
@@ -375,6 +380,15 @@ def calculate_full_return(
     rental_expenses: float = 0.0,
     # Itemized vs standard
     use_itemized: bool = False,
+    # Schedule A details and Schedule 1-A (2025 to 2028)
+    mortgage_debt: float = 0.0,
+    mortgage_grandfathered: bool = False,
+    qualified_tips: float = 0.0,
+    qualified_overtime: float = 0.0,
+    car_loan_interest: float = 0.0,
+    spouse_65_plus: bool = False,
+    spouse_blind: bool = False,
+    claimed_as_dependent: bool = False,
     # Schedule 1 details
     hsa_family_coverage: bool = False,
     age_50_plus: bool = False,
@@ -455,17 +469,28 @@ def calculate_full_return(
             salt=salt, mortgage_interest=mortgage_interest,
             charitable_cash=charitable_cash, charitable_noncash=charitable_noncash,
             casualty_loss=casualty_loss, other_deductions=other_itemized,
+            filing_status=filing_status, tax_year=tax_year, mortgage_debt=mortgage_debt,
+            mortgage_grandfathered=mortgage_grandfathered,
         )
         deduction_amount = itemized["total_itemized"]
     elif use_standard:
-        deduction_amount = calculate_standard_deduction(filing_status, age_65_plus, blind, tax_year)
+        earned_for_dependent = (sum(item.get("amount", 0) for item in income_items if item.get("type") == "wages")
+                                + max(0.0, se_income - se_deduction)) if claimed_as_dependent else None
+        deduction_amount = calculate_standard_deduction(filing_status, age_65_plus, blind, tax_year, spouse_65_plus,
+                                                        spouse_blind, earned_for_dependent)
     else:
         deduction_amount = sum(d.get("amount", 0) for d in deductions_list if not d.get("type", "").startswith("adjustment_"))
 
     calculations.append({"line": "12", "description": "Standard/Itemized deduction", "amount": deduction_amount})
 
+    # Schedule 1-A (line 13b): tips, overtime, car loan interest, seniors; taken with either deduction
+    seniors = int(age_65_plus) + (int(spouse_65_plus) if filing_status == "married_filing_jointly" else 0)
+    schedule_1a_result = schedule_1a(qualified_tips, qualified_overtime, car_loan_interest, seniors, agi, filing_status, tax_year)
+    if schedule_1a_result["total"] > 0:
+        calculations.append({"line": "13b", "description": "Schedule 1-A deductions", "amount": schedule_1a_result["total"]})
+
     # Taxable income
-    taxable_income = max(0, agi - deduction_amount)
+    taxable_income = max(0, agi - deduction_amount - schedule_1a_result["total"])
     # QBI deduction (Form 8995): 20% of qualified business income (self-employment profit less the deductible half of
     # SE tax), limited to 20% of taxable income before it less net capital gain and qualified dividends.
     qbi_result = qualified_business_income_deduction(
@@ -585,7 +610,8 @@ def calculate_full_return(
         "above_the_line": adjustments,
         "schedule_1": atl,
         "qbi": qbi_result,
-        "itemized_breakdown": calculate_itemized_deductions(medical_expenses=medical_expenses, agi=agi, salt=salt, mortgage_interest=mortgage_interest, charitable_cash=charitable_cash, charitable_noncash=charitable_noncash, casualty_loss=casualty_loss, other_deductions=other_itemized) if use_itemized else None,
+        "itemized_breakdown": itemized if use_itemized else None,
+        "schedule_1a": schedule_1a_result,
         "capital_gains": cap_gains,
         "capital_gain_tax_worksheet": capital_gain_worksheet,
         "qualified_dividends": qualified_dividends,

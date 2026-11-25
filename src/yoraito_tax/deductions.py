@@ -14,20 +14,36 @@ def calculate_itemized_deductions(
     charitable_noncash: float = 0.0,
     casualty_loss: float = 0.0,
     other_deductions: float = 0.0,
+    filing_status: str = "",
+    tax_year: int = 2025,
+    mortgage_debt: float = 0.0,
+    mortgage_grandfathered: bool = False,
 ) -> dict:
-    """Calculate itemized deductions (Schedule A).
+    """Calculate itemized deductions (Schedule A) with the tax year's SALT cap.
 
+    agi is also the MAGI for the SALT reduction. mortgage_debt is the average balance of the home acquisition debt;
+    when given, interest is limited to the share on the first $750,000 ($375,000 MFS; $1,000,000 / $500,000 for debt
+    from before 16 December 2017). When it is not given, all the interest is taken.
     Returns dict with individual deduction amounts and total.
     """
+    from .tax_data import by_status, year_data
+    salt_rules = year_data(tax_year)["salt"]
+    status = filing_status or "single"
     # Medical: only amount above 7.5% of AGI
     medical_threshold = agi * 0.075
     medical_deduction = max(0, medical_expenses - medical_threshold)
 
-    # SALT: capped at $10,000 ($5,000 if MFS)
-    salt_capped = min(salt, 10000.0)
+    # SALT (§ 164(b)(7)): the year's cap, reduced by 30% of MAGI over the threshold, but not below the floor
+    cap = float(by_status(salt_rules["cap"], status))
+    over = max(0.0, agi - by_status(salt_rules["magi_threshold"], status))
+    salt_cap = max(float(by_status(salt_rules["floor"], status)), cap - float(salt_rules["reduction_rate"]) * over)
+    salt_capped = min(salt, salt_cap)
 
-    # Mortgage interest: no cap for 2025 (post-TCJA, $750K limit on new loans)
+    # Mortgage interest on home acquisition debt up to the limit (§ 163(h)(3)(F))
+    limit = (1000000.0 if mortgage_grandfathered else 750000.0) / (2 if status == "married_filing_separately" else 1)
     mortgage_deduction = mortgage_interest
+    if mortgage_debt > limit:
+        mortgage_deduction = mortgage_interest * limit / mortgage_debt
 
     # Charitable: cash limited to 60% of AGI, non-cash to 30% of AGI
     charitable_cash_capped = min(charitable_cash, agi * 0.60)
@@ -46,7 +62,8 @@ def calculate_itemized_deductions(
         "medical_threshold": round(medical_threshold, 2),
         "salt": round(salt_capped, 2),
         "salt_uncapped": round(salt, 2),
-        "salt_cap": 10000.0,
+        "salt_cap": round(salt_cap, 2),
+        "mortgage_debt_limit": limit,
         "mortgage": round(mortgage_deduction, 2),
         "charitable_cash": round(charitable_cash_capped, 2),
         "charitable_noncash": round(charitable_noncash_capped, 2),
@@ -55,6 +72,42 @@ def calculate_itemized_deductions(
         "other": round(other_deductions, 2),
         "total_itemized": round(total, 2),
     }
+
+
+def schedule_1a(qualified_tips: float = 0.0, qualified_overtime: float = 0.0, car_loan_interest: float = 0.0,
+                seniors: int = 0, magi: float = 0.0, filing_status: str = "", tax_year: int = 2025) -> dict:
+    """Schedule 1-A (P.L. 119-21, tax years 2025 to 2028): deductions taken whether or not the return itemizes.
+
+    Tips up to $25,000 and overtime premium up to $12,500 ($25,000 joint), each reduced by $100 for each $1,000 of
+    MAGI over $150,000 ($300,000 joint), not available when married filing separately; car loan interest up to $10,000,
+    reduced by $200 for each $1,000 over $100,000 ($200,000 joint); $6,000 for each taxpayer or spouse 65 or older,
+    reduced by 6% of MAGI over $75,000 ($150,000 joint), not available when married filing separately. The reductions
+    count whole $1,000s of excess.
+    """
+    import math
+    from .tax_data import by_status, year_data
+    data = year_data(tax_year).get("schedule_1a")
+    status = filing_status or "single"
+    if not data or tax_year > 2028:
+        return {"tips": 0.0, "overtime": 0.0, "car_loan_interest": 0.0, "seniors": 0.0, "total": 0.0}
+    separate = status == "married_filing_separately"
+
+    def reduced(amount, rule, cap):
+        over = max(0.0, magi - by_status(rule["phaseout_start"], status))
+        return max(0.0, min(amount, cap) - math.floor(over / 1000) * rule["reduce_per_1000"])
+
+    tips = 0.0 if separate else reduced(qualified_tips, data["qualified_tips"], data["qualified_tips"]["max"])
+    overtime = 0.0 if separate else reduced(qualified_overtime, data["qualified_overtime"],
+                                            by_status(data["qualified_overtime"]["max"], status))
+    car = reduced(car_loan_interest, data["car_loan_interest"], data["car_loan_interest"]["max"])
+    senior_rule = data["senior"]
+    senior = 0.0
+    if seniors and not separate:
+        over = max(0.0, magi - by_status(senior_rule["phaseout_start"], status))
+        senior = max(0.0, seniors * senior_rule["per_person"] - float(senior_rule["phaseout_rate"]) * over)
+    total = tips + overtime + car + senior
+    return {"tips": round(tips, 2), "overtime": round(overtime, 2), "car_loan_interest": round(car, 2),
+            "seniors": round(senior, 2), "total": round(total, 2)}
 
 
 def calculate_above_the_line(

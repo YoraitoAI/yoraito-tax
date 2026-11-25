@@ -127,8 +127,7 @@ CASES = [
         "15 taxable income": 73000,           # itemized 15,000 + 12,000 = 27,000
         "16 tax": 10980,                      # Tax Table on 73,025: 5,578.50 + 22% x 24,550
         "24 total tax": 10980, "37 owed": 10980},
-        wrong={"15 taxable income": "A11, B SALT cap $10,000", "16 tax": "A11", "24 total tax": "A11",
-               "37 owed": "A11"}),
+        wrong={"16 tax": "A14 Tax Table", "24 total tax": "A14", "37 owed": "A14"}),
     Case("EITC with no children in 2026", 2026, "single", wages=15000, expected={
         "9 total income": 15000, "11 AGI": 15000, "15 taxable income": 0, "16 tax": 0, "24 total tax": 0,
         # 664 - 7.65% x (15,000 - 10,860) = 347.29; the EIC table gives about the same
