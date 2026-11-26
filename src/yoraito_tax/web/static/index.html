@@ -138,13 +138,15 @@ async function openReturn(id) {
 function render() {
   const r = current, t = r.totals;
   const owed = t.refund_or_owed < 0;
+  // The cards show the form's whole-dollar lines, so they always match the Form 1040 tab and the PDF
+  const line = (k, fallback) => r.form_1040[k] ? r.form_1040[k].amount : fallback;
   $("main").innerHTML = `
     <div class="head"><div><h2>${esc(r.name)}</h2><div class="meta">${r.tax_year} · ${esc(r.filing_status.replaceAll("_", " "))} · ${r.deduction} deduction</div></div></div>
     <div class="figures">
-      <div class="fig big"><small>${owed ? "Amount owed (line 37)" : "Refund (line 34)"}</small><b>${money(r.form_1040[owed ? "37" : "34"] ? r.form_1040[owed ? "37" : "34"].amount : Math.abs(t.refund_or_owed))}</b></div>
-      <div class="fig"><small>Total tax (line 24)</small><b>${money(t.total_tax)}</b></div>
-      <div class="fig"><small>Payments (line 33)</small><b>${money(t.total_payments)}</b></div>
-      <div class="fig"><small>Adjusted gross income</small><b>${money(t.agi)}</b></div>
+      <div class="fig big"><small>${owed ? "Amount owed (line 37)" : "Refund (line 34)"}</small><b>${money(line(owed ? "37" : "34", Math.abs(t.refund_or_owed)))}</b></div>
+      <div class="fig"><small>Total tax (line 24)</small><b>${money(line("24", t.total_tax))}</b></div>
+      <div class="fig"><small>Payments (line 33)</small><b>${money(line("33", t.total_payments))}</b></div>
+      <div class="fig"><small>Adjusted gross income (line 11a)</small><b>${money(line("11a", t.agi))}</b></div>
       ${r.state ? `<div class="fig" title="${esc(r.state.notes)}"><small>${esc(r.state.name)} tax <span class="chip ${r.state.status === "verified" ? "ok" : "warn"}">${esc(r.state.status)}</span></small><b>${money(r.state.tax)}</b></div>` : ""}
     </div>
     <div class="tabs">${[["documents", `Documents (${r.documents.length})`], ["form", "Form 1040"],

@@ -18,7 +18,7 @@ from .extract import redact
 SYSTEM = ("You are Yoraito AI, helping a preparer with a US individual tax return. Answer only from the facts given. "
           "Use the numbers exactly as they appear in the facts; never estimate, round differently or add a number "
           "that is not there. If the facts do not answer the question, say what is missing. Name the 1040 line or form "
-          "a number comes from. Be brief.")
+          "a number comes from, in words a preparer uses; never quote the facts' field names. Be brief.")
 
 
 def return_facts(store, return_id: str) -> dict:
@@ -36,8 +36,9 @@ def return_facts(store, return_id: str) -> dict:
         "totals": {k: round(result.get(k) or 0, 2) for k in ("total_income", "agi", "taxable_income", "federal_tax",
                                                                "total_tax", "total_payments", "refund_or_owed")},
         "deduction": result.get("deduction_choice"),
-        "deduction_compared": {k: v for k, v in (result.get("deduction_compared") or {}).items()
-                               if k in ("standard", "itemized")} or None,
+        "standard_or_itemized": {"standard deduction (line 12e)": compared["standard"],
+                                 "itemized deductions, Schedule A": compared["itemized"]}
+        if (compared := result.get("deduction_compared")) else None,
         "form_1040": {line: {"amount": e["amount"], "from": e["from"]} for line, e in form["lines"].items()},
         "schedules": sorted(form["schedules"]),
         "documents": [{"doc_id": d[0], "type": d[1], "review": d[2], **({"file": d[3]} if d[3] else {})}
