@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from yoraito_core.secretstore import MemorySecretStore
 
 from yoraito_tax import cli, drives, mcp_server
+from yoraito_tax.storage import TaxStore
 from yoraito_tax.web.app import app
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -267,3 +268,28 @@ def test_cli_and_mcp(client, clouds, tmp_path, capsys, monkeypatch):
     listed = json.loads(mcp_server.tax_drive_sources())
     assert listed[0]["files_read"] == 18
     assert json.loads(mcp_server.tax_drive_sync())[0]["new_or_changed"] == 0
+
+
+def test_files_synced_before_their_client_exists_are_read_once_the_client_is_added(client, tmp_path, monkeypatch):
+    # Connecting the folder before importing the client list used to mark every file "not matched" for good
+    root = _per_client_folder(tmp_path / "share")
+    monkeypatch.setenv("YORAITO_TAX_INGEST_DIRS", str(tmp_path))
+    source = client.post("/api/drives", json={"kind": "folder", "location": str(root), "year": 2025}).json()
+    first = client.post(f"/api/drives/{source['id']}/sync").json()
+    assert first["matched"] == 0 and first["unmatched"] == 18
+    _clients(client)
+    second = client.post(f"/api/drives/{source['id']}/sync").json()          # the held copies, matched again
+    assert second["new_or_changed"] == 0 and second["now_matched"] == 17 and second["matched"] == 17
+    assert {r["client"] for r in second["results"]} == {"Jordan Rivera", "Margaret Chen", "Sam Okafor"}
+    assert client.post(f"/api/drives/{source['id']}/sync").json()["results"] == []   # read once
+    store = TaxStore()
+    held = store.conn.execute("SELECT name, token FROM drive_files WHERE status = 'unmatched'").fetchall()
+    store.close()
+    assert len(held) == 1 and held[0][0] == "1099-int.pdf"                   # Daniel Lee, not a client
+    people = {p["name"]: p["id"] for p in client.get("/api/taxpayers").json()}
+    assigned = client.post("/api/bulk/assign", json={"token": held[0][1], "taxpayer_id": people["Sam Okafor"],
+                                                     "file": held[0][0]})
+    assert assigned.status_code == 200
+    third = client.post(f"/api/drives/{source['id']}/sync").json()
+    assert third["new_or_changed"] == 0                                    # nothing read twice
+    assert client.get("/api/drives").json()["sources"][0]["unmatched"] == 0

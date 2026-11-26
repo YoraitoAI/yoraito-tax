@@ -754,7 +754,8 @@ def main(argv=None):
                     ids = args.source_ids or [s["id"] for s in drives.sources(store)]
                     for sid in ids:
                         r = drives.sync_source(store, sid)
-                        print(f"{r['source']}: {r['listed']} file(s), {r['new_or_changed']} new or changed, "
+                        held = f", {r['now_matched']} held earlier now matched" if r.get("now_matched") else ""
+                        print(f"{r['source']}: {r['listed']} file(s), {r['new_or_changed']} new or changed{held}, "
                               f"{r['matched']} sorted to clients, {r['unmatched']} not matched")
                         for x in r["results"]:
                             how = f" ({x['matched_by']})" if x.get("matched_by") else ""

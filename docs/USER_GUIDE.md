@@ -84,7 +84,7 @@ Command line: `yoraito-tax prior-year import returns-2024/` and `yoraito-tax pri
 
 ### Connected folders: OneDrive and Google Drive
 
-Where clients' documents already land in a shared folder, connect it once and sync instead of uploading. Each sync reads the files that are new or changed since the last one (PDFs, and ZIPs of PDFs, in subfolders too). Each file is sorted to its client the same way as a bulk upload. A file already read is not read again until it changes. The **Connected folders** panel on the All clients page lists each folder, when it was last synced, and how many files were read; **Sync now** shows where each new file went.
+Where clients' documents already land in a shared folder, connect it once and sync instead of uploading. Each sync reads the files that are new or changed since the last one (PDFs, and ZIPs of PDFs, in subfolders too). Each file is sorted to its client the same way as a bulk upload. A file already read is not read again until it changes. A file that matches no client is held, and each sync checks it again against the client list, so documents that arrive before their client is added are sorted once the client is. One you assign by hand is not checked again. The **Connected folders** panel on the All clients page lists each folder, when it was last synced, and how many files were read; **Sync now** shows where each new file went.
 
 There are three ways to connect:
 

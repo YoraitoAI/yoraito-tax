@@ -362,7 +362,7 @@ def sources(store) -> list[dict]:
     rows = store.conn.execute(
         "SELECT s.id, s.kind, s.location, s.name, s.year, s.last_sync, "
         "(SELECT count(*) FROM drive_files f WHERE f.source_id = s.id), "
-        "(SELECT count(*) FROM drive_files f WHERE f.source_id = s.id AND f.status = 'unmatched') "
+        "(SELECT count(*) FROM drive_files f WHERE f.source_id = s.id AND f.status LIKE '%unmatched') "
         "FROM drive_sources s ORDER BY s.created_at").fetchall()
     out = []
     for sid, kind, location, name, year, last, files, unmatched in rows:
@@ -379,8 +379,8 @@ def remove_source(store, source_id: str) -> None:
 
 def sync_source(store, source_id: str, http: httpx.Client | None = None) -> dict:
     """Read the files that are new or changed since the last sync into their clients' returns."""
-    from .bulk_upload import expand_zip, upload_documents
-    from .safety import UploadRefused, max_upload_bytes, save_upload
+    from .bulk_upload import _clients_for_matching, expand_zip, match_document, upload_documents
+    from .safety import UploadRefused, max_upload_bytes, save_upload, upload_dir
     row = store.conn.execute("SELECT kind, location, year, name FROM drive_sources WHERE id = ?", [source_id]).fetchone()
     if not row:
         raise DriveError("No such source.")
@@ -393,10 +393,25 @@ def sync_source(store, source_id: str, http: httpx.Client | None = None) -> dict
             listed = list_onedrive(location, client)
         else:
             listed = list_google_drive(location, client)
-        known = {r[0]: r[1] for r in store.conn.execute(
-            "SELECT remote_id, version FROM drive_files WHERE source_id = ?", [source_id]).fetchall()}
-        todo = [f for f in listed if known.get(f["id"]) != f["version"]]
+        rows = store.conn.execute("SELECT remote_id, version, status, token FROM drive_files WHERE source_id = ?",
+                                  [source_id]).fetchall()
+        known = {r[0]: r[1] for r in rows}
+        # A file that matched no client is kept in the uploads folder. Each sync matches that copy again (no download,
+        # no model), so a client added after the folder was connected gets their documents.
+        held = {r[0]: upload_dir() / Path(r[3]).name for r in rows if r[2] == "unmatched" and r[3]}
+        held = {k: v for k, v in held.items() if v.exists()}
+        unmatched = {r[0] for r in rows if r[2] == "unmatched"}
+        todo = [f for f in listed if known.get(f["id"]) != f["version"]
+                or (f["id"] in unmatched and f["id"] not in held)]        # no copy left: fetch it again
         saved, origin, skipped = [], [], []        # origin[i]: the source file saved[i] came from
+        retried = []
+        if held:
+            clients = _clients_for_matching(store, int(year))
+            for f in listed:
+                if f not in todo and f["id"] in held and match_document(str(held[f["id"]]), clients)["taxpayer_id"]:
+                    retried.append(f)
+                    saved.append((str(held[f["id"]]), f["name"]))
+                    origin.append(f)
         for f in todo:
             limit = max_upload_bytes() * (20 if f["name"].lower().endswith(".zip") else 1)
             if f.get("size", 0) > limit:
@@ -418,23 +433,31 @@ def sync_source(store, source_id: str, http: httpx.Client | None = None) -> dict
                 skipped.append({"file": f["name"], "id": f["id"], "reason": str(error)})
         done = upload_documents(store, saved, int(year)) if saved else {"results": [], "matched": 0, "unmatched": 0,
                                                                          "batch_id": None}
-        status = {}
+        status, tokens = {}, {}
         for source_file, r in zip(origin, done["results"]):          # one result per file, in order
             status.setdefault(source_file["id"], set()).add(r["status"])
-        for f in todo:
+            if r.get("token"):
+                tokens[source_file["id"]] = r["token"]
+        for f in todo + retried:
             if f["id"] in status or any(s.get("id") == f["id"] for s in skipped):
                 st = status.get(f["id"], {"error"})
-                value = "unmatched" if "unmatched" in st else "error" if "error" in st else "read"
+                if st == {"unmatched"}:
+                    value = "unmatched"                              # retried next time
+                elif "unmatched" in st:
+                    value = "partly unmatched"                       # a ZIP: its matched parts are not read twice
+                else:
+                    value = "error" if "error" in st else "read"
                 store.conn.execute("DELETE FROM drive_files WHERE source_id = ? AND remote_id = ?", [source_id, f["id"]])
-                store.conn.execute("INSERT INTO drive_files (source_id, remote_id, name, version, status, synced_at) "
-                                   "VALUES (?, ?, ?, ?, ?, ?)",
-                                   [source_id, f["id"], f["name"], f["version"], value, datetime.now()])
+                store.conn.execute("INSERT INTO drive_files (source_id, remote_id, name, version, status, synced_at, "
+                                   "token) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                   [source_id, f["id"], f["name"], f["version"], value, datetime.now(),
+                                    tokens.get(f["id"]) if value == "unmatched" else None])
         store.conn.execute("UPDATE drive_sources SET last_sync = ? WHERE id = ?", [datetime.now(), source_id])
     finally:
         if http is None:
             client.close()
     return {"source": name, "listed": len(listed), "new_or_changed": len(todo), "unchanged": len(listed) - len(todo),
-            "skipped": skipped, **done}
+            "now_matched": len(retried), "skipped": skipped, **done}
 
 
 def cli_login(kind: str, timeout: float = 300, open_browser=None) -> None:

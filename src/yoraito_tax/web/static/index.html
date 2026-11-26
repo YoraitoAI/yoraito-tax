@@ -412,7 +412,7 @@ async function drivesPanel() {
     try {
       const r = await (await api(`/api/drives/${b.dataset.sync}/sync`, {method: "POST"})).json();
       await loadReturns(); await allClients();
-      $("drive-result").innerHTML = `<h4>Sync: ${esc(r.source)}</h4><p class="src">${r.listed} file(s) in the folder: ${r.new_or_changed} new or changed, ${r.unchanged} already read. ${r.matched} sorted to their clients${r.unmatched ? `, ${r.unmatched} not matched` : ""}.</p>
+      $("drive-result").innerHTML = `<h4>Sync: ${esc(r.source)}</h4><p class="src">${r.listed} file(s) in the folder: ${r.new_or_changed} new or changed, ${r.unchanged} already read.${r.now_matched ? ` ${r.now_matched} held earlier now match a client.` : ""} ${r.matched} sorted to their clients${r.unmatched ? `, ${r.unmatched} not matched` : ""}.</p>
         ${r.results.length ? `<table><thead><tr><th>File</th><th>Client</th><th>How it was matched</th><th>Type</th></tr></thead><tbody>${r.results.map(x =>
           `<tr><td>${esc(x.file)}</td><td>${esc(x.client || "")}</td><td class="src">${esc(x.matched_by || x.reason || x.error || "")}</td><td>${x.type ? esc(kind(x.type)) : '<span class="chip warn">not matched</span>'}</td></tr>`).join("")}</tbody></table>` : ""}`;
       $("drive-result").scrollIntoView({block: "nearest"});
@@ -466,8 +466,8 @@ async function allClients() {
   document.querySelectorAll("[data-queue]").forEach(tr => tr.onclick = () => {
     const [rid, doc] = tr.dataset.queue.split("|"); tab = "documents"; openDoc = doc; openReturn(rid);
   });
-  drivesPanel().catch(e => toast(e.message));
-  sendPanel().catch(e => toast(e.message));
+  // Awaited, so a result written into a panel after allClients() is never wiped by the panel drawing late
+  await Promise.all([drivesPanel().catch(e => toast(e.message)), sendPanel().catch(e => toast(e.message))]);
   $("client-list").onchange = e => e.target.files[0] && importClients(e.target.files[0]).catch(err => toast(err.message));
   $("prior-files").onchange = e => e.target.files.length && importPriorYear([...e.target.files]).catch(err => toast(err.message));
   $("bulk-files").onchange = e => e.target.files.length && uploadMany([...e.target.files]).catch(err => toast(err.message));

@@ -381,6 +381,8 @@ def assign_document(store, token: str, taxpayer_id: str, year: int = 2025, name:
     if not row:
         raise ValueError("Client not found")
     done = ingest_document(store, str(path), taxpayer_id, year, source_name=name or path.name)
+    # A file from a connected folder, now read: the next sync must not try it again
+    store.conn.execute("UPDATE drive_files SET status = 'assigned', token = NULL WHERE token = ?", [path.name])
     return {"file": name or path.name, "status": "matched", "client": f"{row[0]} {row[1]}", "taxpayer_id": taxpayer_id,
             "matched_by": "assigned by hand", "doc_id": done["doc_id"], "type": done["type"],
             "return_id": done.get("return_id"), "values": len(done.get("values") or {})}

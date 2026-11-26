@@ -155,6 +155,7 @@ class TaxStore:
                 status VARCHAR, synced_at TIMESTAMP
             )
         """)
+        self.conn.execute("ALTER TABLE drive_files ADD COLUMN IF NOT EXISTS token VARCHAR")   # an unmatched upload
         # Client details from a client list (bulk upload); the spouse's SSN is encrypted like the taxpayer's
         for column in ("spouse_first_name", "spouse_last_name", "spouse_ssn_encrypted", "date_of_birth",
                        "spouse_date_of_birth", "email"):
