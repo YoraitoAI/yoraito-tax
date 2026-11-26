@@ -33,7 +33,8 @@ def test_list_tools():
         assert {"tax_drive_sources", "tax_drive_sync"} <= set(names)   # connected folders
         assert {"tax_prior_year_import", "tax_expected_documents"} <= set(names)   # last year's return
         assert "tax_software_export" in names                       # for the firm's tax software
-        assert len(names) == 34
+        assert "tax_send_to_folder" in names                        # sending to a folder
+        assert len(names) == 35
     asyncio.run(main())
 
 

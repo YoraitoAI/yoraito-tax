@@ -394,6 +394,20 @@ def tax_bulk_upload(directory: str, year: int = 2025) -> str:
 
 
 @tool(WRITE)
+def tax_send_to_folder(return_ids: list[str], folder: str) -> str:
+    """Write each return's IRS forms and tax software files into <folder>/<Client_Year>/; the folder must be inside a
+    OneDrive or Google Drive sync folder, the exports folder or an authorised folder. (Sending to Karbon is for the
+    person, from the app or the command line.)"""
+    from yoraito_tax import destinations
+    target = destinations.allowed_folder(folder)
+    store = TaxStore()
+    try:
+        return json.dumps(destinations.send_to_folder(store, return_ids, str(target)), indent=2)
+    finally:
+        store.close()
+
+
+@tool(WRITE)
 def tax_software_export(return_id: str) -> str:
     """Write a return's data for the firm's tax software into the app's exports folder: the input sheet (every box,
     with the screen it goes on in Lacerte, ProConnect, Drake and UltraTax CS), the source documents PDF, and the

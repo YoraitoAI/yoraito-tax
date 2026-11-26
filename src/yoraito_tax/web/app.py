@@ -231,6 +231,53 @@ def software_file(return_id: str, kind: str):
     return Response(content=data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+@app.get("/api/destinations")
+def destinations_status():
+    """Where returns can be sent: a folder (sync folders found here are suggested) and Karbon (connected or not)."""
+    from yoraito_tax import destinations, drives
+    return JSONResponse(content={"karbon": {"connected": destinations.karbon_credentials() is not None},
+                                 "folders": drives.sync_folders()})
+
+
+@app.post("/api/destinations/karbon")
+def destinations_karbon(payload: dict = Body(default={})):
+    """{"token", "access_key"} from Karbon's API Applications settings, kept in the OS keychain; {} disconnects."""
+    from yoraito_tax import destinations
+    if not payload.get("token") and not payload.get("access_key"):
+        destinations.forget_karbon()
+        return JSONResponse(content={"connected": False})
+    try:
+        destinations.save_karbon_credentials(str(payload.get("token", "")), str(payload.get("access_key", "")))
+    except destinations.DestinationError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    return JSONResponse(content={"connected": True})
+
+
+@app.post("/api/bulk/send")
+def bulk_send(payload: dict = Body(default={})):
+    """{"return_ids", "to": "folder" | "karbon", "folder"}: each client's IRS forms and files for the tax software."""
+    from yoraito_tax import destinations
+    ids = [str(i) for i in payload.get("return_ids") or []]
+    if not ids:
+        raise HTTPException(status_code=400, detail="Choose the returns to send.")
+    store = TaxStore()
+    try:
+        if payload.get("to") == "karbon":
+            results = destinations.send_to_karbon(store, ids)
+        elif payload.get("to") == "folder":
+            folder = destinations.allowed_folder(str(payload.get("folder") or ""))
+            results = destinations.send_to_folder(store, ids, str(folder))
+        else:
+            raise HTTPException(status_code=400, detail="Send to \"folder\" or \"karbon\".")
+    except PermissionError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from None
+    except destinations.DestinationError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    finally:
+        store.close()
+    return JSONResponse(content={"results": results})
+
+
 @app.post("/api/bulk/software-export")
 def bulk_software_export(payload: dict = Body(default={})):
     """{"return_ids": [...]}: a ZIP with a folder per client of the files for the firm's tax software."""
