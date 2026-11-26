@@ -111,6 +111,20 @@ BOX_LABELS: dict[str, dict[str, str]] = {
 }
 ID_FIELDS = {"employer_ein", "payer_tin"}            # identifiers, not amounts
 
+# Words, not amounts: the payer's name (the first line of the name-and-address box) and, on a 1099-B, the sale's
+# description and dates. They name the payer on the return and fill Form 8949 and the software input sheet.
+TEXT_LABELS: dict[str, dict[str, str]] = {
+    "w2": {"employer": "c Employer's name, address, and ZIP code"},
+    "1099_int": {"payer": "PAYER'S name"}, "1099_div": {"payer": "PAYER'S name"},
+    "1099_nec": {"payer": "PAYER'S name"}, "1099_misc": {"payer": "PAYER'S name"},
+    "1099_g": {"payer": "PAYER'S name"}, "1099_r": {"payer": "PAYER'S name"},
+    "1099_b": {"payer": "PAYER'S name", "description": "1a Description of property", "date_acquired": "1b Date acquired",
+               "date_sold": "1c Date sold or disposed"},
+    "1098": {"payer": "RECIPIENT'S/LENDER'S name"}, "1098_e": {"payer": "RECIPIENT'S/LENDER'S name"},
+    "1098_t": {"payer": "FILER'S name"}, "k1": {"payer": "B Partnership's name"},
+}
+_DATE = re.compile(r"^(\d{1,2}/\d{1,2}/\d{2,4}|\d{4}-\d{2}-\d{2}|various|inherited)$", re.I)
+
 _AMOUNT = re.compile(r"^\(?\$?-?(\d{1,3}(,\d{3})+|\d+)(\.\d{2})?\)?$")
 _EIN = re.compile(r"^\d{2}-\d{7}$")
 _SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b|\b(?<!\d)\d{9}(?!\d)\b")
@@ -220,8 +234,58 @@ def _field_words(path: str) -> dict[int, list[dict]]:
     return out
 
 
+def _text_under(words: list[dict], label: dict, others: list[dict], date: bool) -> dict | None:
+    """The first line written in a label's box: a form field's value (the field may sit below a label that runs over
+    two or three printed lines), else the printed words just under the label."""
+    def taken(w):
+        return any(abs(w["top"] - o["top"]) <= 3 and abs(w["x0"] - o["x0"]) < 4 for o in others)
+    fields = [w for w in words if w.get("field") and label["top"] - 2 <= w["top"] <= label["bottom"] + 40
+              and label["x0"] - 10 <= w["x0"] <= label["x0"] + 60 and not taken(w)]
+    if fields:
+        first = min(fields, key=lambda w: (w["top"], w["x0"]))
+        text = str(first["text"]).splitlines()[0].strip()
+    else:
+        printed = [w for w in words if not w.get("field") and label["bottom"] - 1 < w["top"] <= label["bottom"] + 18
+                   and label["x0"] - 10 <= w["x0"] <= label["x0"] + 60 and not taken(w)]
+        if not printed:
+            return None
+        first = min(printed, key=lambda w: (w["top"], w["x0"]))
+        line = sorted([w for w in words if not w.get("field") and abs(w["top"] - first["top"]) <= 3
+                       and w["x0"] >= first["x0"]], key=lambda w: w["x0"])
+        text = " ".join(w["text"] for w in line).strip()
+    if not date:
+        text = re.split(r",\s+\d", text)[0].strip()              # "Agency, 33 S State St": the name only
+    if not text or (date and not _DATE.match(text)) or (not date and _AMOUNT.match(text)):
+        return None
+    return {**first, "text": text}
+
+
+def extract_text_fields(path: str, doc_type: str, typed: dict | None = None) -> dict[str, dict]:
+    """The payer's name and (1099-B) the sale's description and dates, field -> {value, quote, page, method}."""
+    import pdfplumber
+    labels = TEXT_LABELS.get(doc_type, {})
+    if not labels:
+        return {}
+    typed = _field_words(path) if typed is None else typed
+    found: dict[str, dict] = {}
+    with pdfplumber.open(path) as pdf:
+        for index, page in enumerate(pdf.pages):
+            words = page.extract_words(keep_blank_chars=False, use_text_flow=False) + typed.get(index, [])
+            lines = _lines([w for w in words if not w.get("field")])
+            places = {f: _find_label(lines, label) for f, label in labels.items() if f not in found}
+            places = {f: where for f, where in places.items() if where}
+            for field, where in places.items():
+                hit = _text_under(words, where, [o for f, o in places.items() if f != field],
+                                  field.startswith("date_"))
+                if hit:
+                    found[field] = {"value": hit["text"], "quote": f"{where['text']} {hit['text']}",
+                                    "page": index + 1, "method": "form_field" if hit.get("field") else "text"}
+    return found
+
+
 def extract_boxes(path: str, doc_type: str) -> dict[str, dict]:
-    """The values found under each box label, field -> {value, quote, page, method}."""
+    """The values found under each box label, field -> {value, quote, page, method}, with the payer's name (and a
+    1099-B's description and dates) as words."""
     import pdfplumber
     labels = BOX_LABELS.get(doc_type, {})
     if not labels:
@@ -242,6 +306,8 @@ def extract_boxes(path: str, doc_type: str) -> dict[str, dict]:
                 value = hit["text"] if field in ID_FIELDS else _amount(hit["text"])
                 found[field] = {"value": value, "quote": f"{where['text']} {hit['text']}", "page": index + 1,
                                 "method": "form_field" if hit.get("field") else "text"}
+    for field, value in extract_text_fields(path, doc_type, typed).items():
+        found.setdefault(field, value)
     return found
 
 

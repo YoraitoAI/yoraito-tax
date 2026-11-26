@@ -197,6 +197,59 @@ def return_prior_year(return_id: str, file: UploadFile = File(...)):
     return JSONResponse(content=done)
 
 
+_SOFTWARE_KINDS = {
+    "input-sheet": ("input sheet.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    "source-documents": ("source documents.pdf", "application/pdf"),
+    "sales": ("Form 8949 sales.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    "sales-csv": ("Form 8949 sales.csv", "text/csv"),
+}
+
+
+@app.get("/api/returns/{return_id}/software/{kind}")
+def software_file(return_id: str, kind: str):
+    """One return's data for the firm's tax software: input-sheet, source-documents, sales, sales-csv, or all (ZIP)."""
+    from fastapi.responses import Response
+    from yoraito_tax import software_export as sx
+    store = TaxStore()
+    try:
+        try:
+            stem = sx.file_stem(sx._client(store, return_id))
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Return not found") from None
+        if kind == "all":
+            data, name, media = sx.export_zip(store, [return_id]), f"{stem} for tax software.zip", "application/zip"
+        elif kind in _SOFTWARE_KINDS:
+            files = sx.export_files(store, return_id)
+            name, media = f"{stem} {_SOFTWARE_KINDS[kind][0]}", _SOFTWARE_KINDS[kind][1]
+            if name not in files:
+                raise HTTPException(status_code=404, detail="This return has nothing for that file.")
+            data = files[name]
+        else:
+            raise HTTPException(status_code=404, detail="Unknown export")
+    finally:
+        store.close()
+    return Response(content=data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.post("/api/bulk/software-export")
+def bulk_software_export(payload: dict = Body(default={})):
+    """{"return_ids": [...]}: a ZIP with a folder per client of the files for the firm's tax software."""
+    from fastapi.responses import Response
+    from yoraito_tax import software_export as sx
+    ids = [str(i) for i in payload.get("return_ids") or []]
+    if not ids:
+        raise HTTPException(status_code=400, detail="Choose the returns to export.")
+    store = TaxStore()
+    try:
+        data = sx.export_zip(store, ids)
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    finally:
+        store.close()
+    return Response(content=data, media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="yoraito-tax for tax software.zip"'})
+
+
 @app.get("/api/bulk/template")
 def bulk_template():
     """An Excel client list to fill in (headings, an example row, and notes)."""

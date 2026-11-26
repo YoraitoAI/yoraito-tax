@@ -394,6 +394,23 @@ def tax_bulk_upload(directory: str, year: int = 2025) -> str:
 
 
 @tool(WRITE)
+def tax_software_export(return_id: str) -> str:
+    """Write a return's data for the firm's tax software into the app's exports folder: the input sheet (every box,
+    with the screen it goes on in Lacerte, ProConnect, Drake and UltraTax CS), the source documents PDF, and the
+    Form 8949 sales file."""
+    from datetime import datetime
+    from yoraito_core.paths import app_dir
+    from yoraito_tax import software_export as sx
+    store = TaxStore()
+    try:
+        stem = sx.file_stem(sx._client(store, return_id))
+        folder = app_dir("tax") / "exports" / f"{stem} for tax software {datetime.now():%Y%m%d-%H%M%S}"
+        return json.dumps({"folder": str(folder), "files": sx.write_files(store, return_id, str(folder))}, indent=2)
+    finally:
+        store.close()
+
+
+@tool(WRITE)
 def tax_prior_year_import(path: str, year: int = 2025) -> str:
     """Read a client's prior-year Form 1040 PDF (in an authorised folder): the client found or created with this
     year's return, blank details filled in, and this year's document checklist made from it."""

@@ -281,7 +281,14 @@ function ask() {
 
 function exportTab() {
   $("panel").innerHTML = `<p class="src">The IRS forms are the official 2025 PDFs, filled from this return. The evidence pack holds the documents, the filled forms and a hash-chained record of every line and its source, with a verifier.</p>
-    <div class="row-end" style="justify-content:flex-start"><button class="btn" id="pdf">IRS forms (PDF)</button><button class="btn ghost" id="pack">Evidence pack (ZIP)</button></div>`;
+    <div class="row-end" style="justify-content:flex-start"><button class="btn" id="pdf">IRS forms (PDF)</button><button class="btn ghost" id="pack">Evidence pack (ZIP)</button></div>
+    <h4 style="margin:18px 0 4px">For your tax software</h4>
+    <p class="src">Lacerte, ProConnect Tax, UltraTax CS, CCH Axcess Tax and Drake Tax take source documents as PDFs and sales as a spreadsheet; the input sheet lists every box with the screen it goes on in each.</p>
+    <div class="row-end" style="justify-content:flex-start;flex-wrap:wrap;gap:8px">
+      <a class="btn ghost" href="/api/returns/${current.id}/software/input-sheet">Input sheet (Excel)</a>
+      <a class="btn ghost" href="/api/returns/${current.id}/software/source-documents">Source documents (PDF)</a>
+      ${current.documents.some(d => d.type === "1099_b") ? `<a class="btn ghost" href="/api/returns/${current.id}/software/sales">Form 8949 sales (Excel)</a>` : ""}
+      <a class="btn" href="/api/returns/${current.id}/software/all">All of these (ZIP)</a></div>`;
   const download = async (path, name) => {
     const fd = new FormData(); fd.append("return_id", current.id);
     const blob = await (await api(path, {method: "POST", body: fd})).blob();
@@ -399,7 +406,7 @@ async function allClients() {
   const stage = c => STAGES[c.stage] || [c.stage, "warn"];
   $("main").innerHTML = `
     <div class="head"><div><h2>All clients</h2><div class="meta">${clients.length} return${clients.length === 1 ? "" : "s"} · ${queue.length} document${queue.length === 1 ? "" : "s"} to review</div></div>
-      <button class="btn" id="export-selected">Export selected</button></div>
+      <div style="display:flex;gap:8px"><button class="btn ghost" id="software-selected">Export for tax software</button><button class="btn" id="export-selected">Export selected</button></div></div>
     <div class="panel bulk"><div class="row-end" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">
       <label class="btn ghost" for="client-list">Import client list (Excel or CSV)</label><input type="file" id="client-list" accept=".xlsx,.csv" hidden>
       <label class="btn ghost" for="prior-files">Import last year's returns (PDFs or ZIP)</label><input type="file" id="prior-files" accept=".pdf,.zip" multiple hidden>
@@ -429,6 +436,14 @@ async function allClients() {
   $("prior-files").onchange = e => e.target.files.length && importPriorYear([...e.target.files]).catch(err => toast(err.message));
   $("bulk-files").onchange = e => e.target.files.length && uploadMany([...e.target.files]).catch(err => toast(err.message));
   $("pick-all").onchange = e => document.querySelectorAll("[data-pick]:not(:disabled)").forEach(c => c.checked = e.target.checked);
+  $("software-selected").onclick = async () => {
+    const ids = [...document.querySelectorAll("[data-pick]:checked")].map(c => c.dataset.pick);
+    if (!ids.length) return toast("Tick the returns to export.");
+    const blob = await (await api("/api/bulk/software-export", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({return_ids: ids})})).blob();
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "yoraito-tax for tax software.zip"; a.click();
+    toast(`Exported ${ids.length} return(s) for tax software`);
+  };
   $("export-selected").onclick = async () => {
     const ids = [...document.querySelectorAll("[data-pick]:checked")].map(c => c.dataset.pick);
     if (!ids.length) return toast("Tick the ready returns to export.");
