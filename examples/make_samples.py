@@ -254,7 +254,7 @@ for name, doc_type, values in SAMPLES:
             writer.remove_page(i)
     if "/XFA" in writer._root_object.get("/AcroForm", {}):
         del writer._root_object["/AcroForm"][NameObject("/XFA")]
-    writer.compress_identical_objects(remove_identicals=True, remove_orphans=True)
+    writer.compress_identical_objects(remove_duplicates=True, remove_unreferenced=True)
     path = OUT / name
     with open(path, "wb") as fh:
         writer.write(fh)

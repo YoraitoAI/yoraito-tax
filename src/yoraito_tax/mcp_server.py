@@ -393,6 +393,33 @@ def tax_bulk_upload(directory: str, year: int = 2025) -> str:
     return json.dumps(done, indent=2, default=str)
 
 
+@tool(WRITE)
+def tax_prior_year_import(path: str, year: int = 2025) -> str:
+    """Read a client's prior-year Form 1040 PDF (in an authorised folder): the client found or created with this
+    year's return, blank details filled in, and this year's document checklist made from it."""
+    from yoraito_tax.prior_year import import_prior_year
+    from yoraito_tax.safety import authorised_folder
+    file = Path(path)
+    authorised_folder(str(file.parent))
+    store = TaxStore()
+    try:
+        return json.dumps(import_prior_year(store, str(file), year), indent=2, default=str)
+    finally:
+        store.close()
+
+
+@tool(READ)
+def tax_expected_documents(return_id: str) -> str:
+    """The documents last year's return says to expect this year, each received (with the file) or still expected,
+    and documents that arrived but were not expected."""
+    from yoraito_tax.prior_year import checklist
+    store = TaxStore()
+    try:
+        return json.dumps(checklist(store, return_id), indent=2, default=str)
+    finally:
+        store.close()
+
+
 @tool(READ)
 def tax_drive_sources() -> str:
     """The OneDrive, Google Drive and synced folders the firm connected, when each was last synced, and how many files

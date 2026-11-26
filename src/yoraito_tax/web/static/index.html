@@ -164,6 +164,7 @@ function render() {
 function documents() {
   const r = current;
   $("panel").innerHTML = `
+    <div class="row-end" style="justify-content:flex-start;margin:0 0 10px"><label class="btn small ghost" for="prior-file">Last year's return (PDF): fill in the client and list what to expect</label><input type="file" id="prior-file" accept=".pdf" hidden></div>
     <div class="drop" id="drop">Drop W-2, 1099, 1098, SSA-1099 or K-1 PDFs here, or <label style="color:var(--accent);cursor:pointer"><u>choose files</u><input type="file" id="files" accept=".pdf,.csv" multiple hidden></label>.
       Values are read from the IRS box labels; a model only proposes, and nothing it proposes counts until you accept it.</div>
     <table><thead><tr><th>Document</th><th>File</th><th>Type</th><th>Review</th><th></th></tr></thead><tbody>
@@ -177,6 +178,14 @@ function documents() {
   drop.ondragleave = () => drop.classList.remove("over");
   drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); upload(e.dataTransfer.files); };
   $("files").onchange = e => upload(e.target.files);
+  $("prior-file").onchange = async e => {
+    const fd = new FormData(); fd.append("file", e.target.files[0]);
+    try {
+      const done = await (await api(`/api/returns/${current.id}/prior-year`, {method: "POST", body: fd})).json();
+      toast(`${done.file}: ${done.expected} document(s) expected, ${done.missing} not yet received`);
+      tab = "tasks"; await loadReturns(current.id);
+    } catch (err) { toast(err.message); }
+  };
   document.querySelectorAll("[data-doc]").forEach(b => b.onclick = () => showReview(b.dataset.doc));
   if (openDoc) showReview(openDoc);
 }
@@ -240,6 +249,13 @@ function tasks() {
   $("panel").innerHTML = `
     ${r.questions.map(q => `<div class="q"><div class="row"><div>${esc(q.text)} <span class="src">(${esc(q.form.replace("_", " "))})</span></div>
       <div class="seg"><button data-q="${q.key}" data-v="true" class="${q.answer === true ? "on" : ""}">Yes</button><button data-q="${q.key}" data-v="false" class="${q.answer === false ? "on" : ""}">No</button></div></div></div>`).join("")}
+    ${r.expected_documents ? `<h4 style="margin:14px 0 4px">Expected from the ${r.expected_documents.from_year} return</h4>
+      <table><thead><tr><th>Document</th><th>Why</th><th>Status</th></tr></thead><tbody>
+      ${r.expected_documents.items.map(i => `<tr><td>${esc(i.what)}</td><td class="src">${esc(i.why)}</td>
+        <td>${i.status === "received" ? `<span class="chip ok">received</span> <span class="src">${i.received.map(x => esc(x.file || x.doc_id)).join(", ")}</span>`
+          : i.status === "expected" ? '<span class="chip warn">not yet received</span>' : '<span class="src">ask the client</span>'}</td></tr>`).join("")}
+      ${r.expected_documents.unexpected.map(u => `<tr><td>${esc(u.file || u.doc_id)}</td><td class="src">new this year (${esc(kind(u.type))})</td><td><span class="chip ok">received</span></td></tr>`).join("")}
+      </tbody></table>` : `<p class="src" style="margin-top:12px">Upload last year's return on the Documents tab to see which documents to expect.</p>`}
     <h4 style="margin:14px 0 4px">Checks</h4>
     ${r.checks.map(c => `<div class="task"><span>•</span><span>${esc(c)}</span></div>`).join("") || `<div class="src">Nothing to check.</div>`}`;
   document.querySelectorAll("[data-q]").forEach(b => b.onclick = async () => {
@@ -289,6 +305,19 @@ async function importClients(file) {
       <td><span class="chip ok">${i.status === "created" ? "created, with a " + i.year + " return" : i.status}</span></td></tr>`).join("")}
     ${r.errors.map(e => `<tr><td>${e.row}</td><td colspan="3" class="src">${esc(e.error)}</td><td><span class="chip warn">not read</span></td></tr>`).join("")}
     </tbody></table>`);
+}
+
+async function importPriorYear(files) {
+  const fd = new FormData(); for (const f of files) fd.append("files", f); fd.append("year", "2025");
+  bulkPanel(`<h4>Reading ${files.length} return(s)…</h4>`);
+  const r = await (await api("/api/bulk/prior-year", {method: "POST", body: fd})).json();
+  await loadReturns(); await allClients();
+  bulkPanel(`<h4>Last year's returns: ${r.results.length}</h4>
+    <p class="src">Each client is found by SSN or name, or created, with a 2025 return; their documents for this year are listed from last year's return.</p>
+    <table><thead><tr><th>File</th><th>Client</th><th>Filing status</th><th class="num">Expected</th><th class="num">Not yet received</th></tr></thead><tbody>
+    ${r.results.map(x => x.status === "read"
+      ? `<tr><td>${esc(x.file)}</td><td>${esc(x.name)} <span class="chip ok">${x.client === "created" ? "created" : "already a client"}</span></td><td>${esc(x.filing_status.replaceAll("_", " "))}</td><td class="num">${x.expected}</td><td class="num">${x.missing}</td></tr>`
+      : `<tr><td>${esc(x.file)}</td><td colspan="4" class="src">${esc(x.error)}</td></tr>`).join("")}</tbody></table>`);
 }
 
 async function uploadMany(files) {
@@ -373,17 +402,19 @@ async function allClients() {
       <button class="btn" id="export-selected">Export selected</button></div>
     <div class="panel bulk"><div class="row-end" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">
       <label class="btn ghost" for="client-list">Import client list (Excel or CSV)</label><input type="file" id="client-list" accept=".xlsx,.csv" hidden>
+      <label class="btn ghost" for="prior-files">Import last year's returns (PDFs or ZIP)</label><input type="file" id="prior-files" accept=".pdf,.zip" multiple hidden>
       <label class="btn ghost" for="bulk-files">Bulk upload documents (PDFs or ZIP)</label><input type="file" id="bulk-files" accept=".pdf,.zip" multiple hidden>
       <a class="src" href="/api/bulk/template" style="align-self:center">Download the client list template</a></div>
       <div id="bulk-result"></div></div>
     <div class="panel bulk" id="drives"></div>
     <div class="panel"><table><thead><tr><th><input type="checkbox" id="pick-all" aria-label="Select every ready return"></th>
-      <th>Client</th><th>Year</th><th>Stage</th><th class="num">Refund / owed</th></tr></thead><tbody>
+      <th>Client</th><th>Year</th><th>Stage</th><th>Expected documents</th><th class="num">Refund / owed</th></tr></thead><tbody>
       ${clients.map(c => `<tr><td><input type="checkbox" data-pick="${c.return_id}" ${c.stage === "ready" || c.stage === "exported" ? "" : "disabled"} aria-label="Export ${esc(c.name)}"></td>
         <td><a href="#" data-open="${c.return_id}">${esc(c.name)}</a></td><td>${c.year}</td>
         <td><span class="chip ${stage(c)[1]}">${esc(stage(c)[0])}</span>${(c.open_questions || []).length ? ` <span class="src">${c.open_questions.length} question(s)</span>` : ""}</td>
+        <td>${c.expected_from ? (c.expected_missing ? `<span class="chip warn">${c.expected_missing} not yet received</span>` : '<span class="chip ok">all received</span>') : '<span class="src">no prior-year return</span>'}</td>
         <td class="num">${c.refund_or_owed == null ? "" : c.refund_or_owed < 0 ? `owes ${money(-c.refund_or_owed)}` : `refund ${money(c.refund_or_owed)}`}</td></tr>`).join("")
-        || `<tr><td colspan="5" class="src">No returns yet.</td></tr>`}</tbody></table></div>
+        || `<tr><td colspan="6" class="src">No returns yet.</td></tr>`}</tbody></table></div>
     <h3 style="margin:18px 0 8px">Review queue</h3>
     <div class="panel"><table><thead><tr><th>Document</th><th>Client</th><th>Type</th><th class="num">Values</th><th class="num">Proposals</th></tr></thead><tbody>
       ${queue.map(d => `<tr class="click" data-queue="${d.return_id}|${d.doc_id}"><td>${esc(d.file || d.doc_id)}</td><td>${esc(d.name)}</td>
@@ -395,6 +426,7 @@ async function allClients() {
   });
   drivesPanel().catch(e => toast(e.message));
   $("client-list").onchange = e => e.target.files[0] && importClients(e.target.files[0]).catch(err => toast(err.message));
+  $("prior-files").onchange = e => e.target.files.length && importPriorYear([...e.target.files]).catch(err => toast(err.message));
   $("bulk-files").onchange = e => e.target.files.length && uploadMany([...e.target.files]).catch(err => toast(err.message));
   $("pick-all").onchange = e => document.querySelectorAll("[data-pick]:not(:disabled)").forEach(c => c.checked = e.target.checked);
   $("export-selected").onclick = async () => {
