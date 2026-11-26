@@ -7,6 +7,9 @@ Run from the repository root, with the blank 2025 forms downloaded into a folder
     https://www.irs.gov/pub/irs-pdf/f1099div.pdf          -> f1099div.pdf   (Rev. January 2024, used for 2025)
     https://www.irs.gov/pub/irs-prior/f1099nec--2025.pdf  -> f1099nec.pdf
     https://www.irs.gov/pub/irs-prior/f1098--2025.pdf     -> f1098.pdf
+    https://www.irs.gov/pub/irs-prior/<form>--2025.pdf     -> <form>.pdf  for f1099msc, f1099r, f1099b, f1098e, f1098t,
+                                                              f1065sk1 (Schedule K-1, Form 1065)
+    https://www.irs.gov/pub/irs-pdf/f1099g.pdf            -> f1099g.pdf
 
     uv run python examples/make_samples.py FORMS_DIR examples/documents
 """
@@ -25,7 +28,9 @@ FORMS, OUT = Path(sys.argv[1]), Path(sys.argv[2])
 OUT.mkdir(parents=True, exist_ok=True)
 
 FORM = {"w2": ("fw2.pdf", 3), "1099_int": ("f1099int.pdf", 3), "1099_div": ("f1099div.pdf", 3),
-        "1099_nec": ("f1099nec.pdf", 3), "1098": ("f1098.pdf", 2)}
+        "1099_nec": ("f1099nec.pdf", 3), "1098": ("f1098.pdf", 2), "1099_misc": ("f1099msc.pdf", 3),
+        "1099_g": ("f1099g.pdf", 3), "1099_r": ("f1099r.pdf", 3), "1099_b": ("f1099b.pdf", 3),
+        "1098_e": ("f1098e.pdf", 2), "1098_t": ("f1098t.pdf", 2), "k1": ("f1065sk1.pdf", 0)}
 
 # (file name, doc type, {box label: value}) - every person, company and number here is fictional; SSNs start with 000
 # and EINs with 00, which are never issued
@@ -90,7 +95,54 @@ SAMPLES = [
         "Street address (including apt. no.)": "77 Lakeshore Ave",
         "City or town, state or province, country, and ZIP": "Oakland, CA 94610",
         "1 Interest income": "210.00", "For calendar year": "2025"}),
+    ("rivera-1099-g.pdf", "1099_g", {
+        "PAYER'S name": "Prairie State Employment Agency, 33 S State St, Chicago, IL 60603",
+        "PAYER'S TIN": "00-8901234", "RECIPIENT'S TIN": "000-12-3402", "RECIPIENT'S name": "Casey Rivera",
+        "1 Unemployment compensation": "4,200.00", "4 Federal income tax withheld": "420.00"}),
+    ("okafor-1098-e.pdf", "1098_e", {
+        "RECIPIENT'S/LENDER'S name, street address": "Cascade Student Loan Servicing\nPO Box 7700\nPortland, OR 97208",
+        "RECIPIENT'S TIN": "00-9012345", "BORROWER'S TIN": "000-12-3403", "BORROWER'S name": "Sam Okafor",
+        "Street address (including apt. no.)": "77 Lakeshore Ave",
+        "City or town, state or province, country, and ZIP": "Oakland, CA 94610",
+        "1 Student loan interest received by lender": "1,850.00"}),
+    ("okafor-1098-t.pdf", "1098_t", {
+        "FILER'S name, street address": "East Bay Community College\n900 Fallon St\nOakland, CA 94607",
+        "FILER'S employer identification no.": "00-1122334", "STUDENT'S TIN": "000-12-3403",
+        "STUDENT'S name": "Sam Okafor",
+        "Street address (including apt. no.)": "77 Lakeshore Ave",
+        "City or town, state or province, country, and ZIP": "Oakland, CA 94610",
+        "1 Payments received for": "3,200.00"}),
+    ("chen-1099-r.pdf", "1099_r", {
+        "PAYER'S name, street address": "Keystone Teachers Pension Fund\n100 Market St\nHarrisburg, PA 17101",
+        "PAYER'S TIN": "00-2233445", "RECIPIENT'S TIN": "000-12-3404", "RECIPIENT'S name": "Margaret Chen",
+        "Street address (including apt. no.)": "12 Gulf Breeze Ln",
+        "City or town, state or province, country, and ZIP": "Sarasota, FL 34236",
+        "1 Gross distribution": "36,000.00", "2a Taxable amount": "36,000.00",
+        "4 Federal income tax": "3,600.00", "7 Distribution": "7"}),
+    ("chen-1099-b.pdf", "1099_b", {
+        "PAYER'S name, street address": "Liberty Point Brokerage\n200 Park Ave\nNew York, NY 10166",
+        "PAYER'S TIN": "00-3344556", "RECIPIENT'S TIN": "000-12-3404", "RECIPIENT'S name": "Margaret Chen",
+        "Street address (including apt. no.)": "12 Gulf Breeze Ln",
+        "City or town, state or province, country, and ZIP": "Sarasota, FL 34236",
+        "1a Description of property": "200 sh Lakeshore Index Fund", "1b Date acquired": "03/14/2016",
+        "1c Date sold or disposed": "06/02/2025", "1d Proceeds": "15,000.00", "1e Cost or other basis": "9,000.00",
+        "[x]Long-term gain or loss": True}),
+    ("chen-1099-misc.pdf", "1099_misc", {
+        "PAYER'S name, street address": "Harbor Property Management\n45 Main St\nSarasota, FL 34236",
+        "PAYER'S TIN": "00-4455667", "RECIPIENT'S TIN": "000-12-3404", "RECIPIENT'S name": "Margaret Chen",
+        "Street address (including apt. no.)": "12 Gulf Breeze Ln",
+        "City or town, state or province, country, and ZIP": "Sarasota, FL 34236",
+        "1 Rents": "9,600.00"}),
+    ("chen-k1-1065.pdf", "k1", {
+        "A Partnership's employer identification number": "00-5566778",
+        "B Partnership's name, address, city, state, and ZIP code": "Maple Street Partners LP\n300 Maple St\nTampa, FL 33602",
+        "E Partner's SSN or TIN": "000-12-3404",
+        "F Name, address, city, state, and ZIP code for partner": "Margaret Chen\n12 Gulf Breeze Ln\nSarasota, FL 34236",
+        "1 Ordinary business income (loss)": "6,500"}),
 ]
+
+SSA = ("chen-ssa-1099.pdf", "ssa_1099", {"name": "Margaret Chen", "ssn": "000-12-3404",
+                                          "3": "28,400.00", "4": "0.00", "5": "28,400.00", "6": "0.00"})
 
 
 def widgets(page, height):
@@ -107,6 +159,32 @@ def widgets(page, height):
         out.append({"obj": a, "name": str(name), "x0": min(x0, x1), "x1": max(x0, x1),
                     "top": height - max(y0, y1), "bottom": height - min(y0, y1)})
     return out
+
+
+def checkboxes(page, height):
+    out = []
+    for annot in page.get("/Annots") or []:
+        a = annot.get_object()
+        ft = a.get("/FT") or (a["/Parent"].get_object().get("/FT") if "/Parent" in a else None)
+        if a.get("/Subtype") != "/Widget" or ft != "/Btn" or "/AP" not in a:
+            continue
+        x0, y0, x1, y1 = (float(v) for v in a["/Rect"])
+        on = [k for k in a["/AP"]["/N"].keys() if k != "/Off"]
+        out.append({"obj": a, "on": on[0] if on else "/1", "x0": min(x0, x1), "top": height - max(y0, y1)})
+    return out
+
+
+def tick(label, boxes):
+    """Tick the checkbox on the label's line, just to its right (1099-B box 2)."""
+    row = [b for b in boxes if abs(b["top"] - label["top"]) <= 5 and label["x1"] < b["x0"] <= label["x1"] + 120]
+    if not row:
+        return False
+    box = min(row, key=lambda b: b["x0"])
+    a = box["obj"]
+    a[NameObject("/AS")] = NameObject(box["on"])
+    target = a["/Parent"].get_object() if "/Parent" in a else a
+    target[NameObject("/V")] = NameObject(box["on"])
+    return True
 
 
 def field_above(label, fields, taken):
@@ -138,7 +216,13 @@ for name, doc_type, values in SAMPLES:
     page = writer.pages[page_index]
     fields = widgets(page, float(page.mediabox.height))
     taken, filled, missing = set(), {}, []
+    boxes = checkboxes(page, float(page.mediabox.height))
     for label_text, value in values.items():
+        if label_text.startswith("[x]"):
+            label = _find_label(lines, label_text[3:])
+            if not (label and tick(label, boxes)):
+                missing.append(label_text)
+            continue
         above = label_text.startswith("^")
         label = _find_label(lines, label_text.lstrip("^"))
         field = (field_above if above else field_for)(label, fields, taken) if label else None
@@ -150,7 +234,6 @@ for name, doc_type, values in SAMPLES:
     full = {}
     for f in fields:
         if f["name"] in filled:
-            parent = f["obj"].get("/Parent")
             full_name = f["name"]
             node = f["obj"]
             while "/Parent" in node:
@@ -171,4 +254,43 @@ for name, doc_type, values in SAMPLES:
     found = extract_boxes(str(path), doc_type)
     report[name] = {"missing_labels": missing,
                     "extracted": {k: v["value"] for k, v in found.items()}}
+
+
+def ssa_1099(name, doc_type, v):
+    """The SSA does not publish a fillable SSA-1099, so this one is drawn with the boxes and wording of the form."""
+    from reportlab.lib.pagesizes import letter
+    from reportlab.pdfgen import canvas
+    path = OUT / name
+    c = canvas.Canvas(str(path), pagesize=letter)
+    w, h = letter
+    c.setFont("Helvetica-Bold", 13)
+    c.drawString(48, h - 60, "FORM SSA-1099 - SOCIAL SECURITY BENEFIT STATEMENT")
+    c.setFont("Helvetica", 9)
+    c.drawString(48, h - 76, "2025  PART OF YOUR SOCIAL SECURITY BENEFITS SHOWN IN BOX 5 MAY BE TAXABLE INCOME.")
+    c.drawString(48, h - 88, "Sample statement for yoraito-tax: a fictional person and amounts (the SSA publishes no "
+                 "fillable SSA-1099).")
+    c.rect(40, h - 300, w - 80, 196)
+    c.setFont("Helvetica", 8)
+    c.drawString(48, h - 118, "Box 1. Name")
+    c.drawString(330, h - 118, "Box 2. Beneficiary's Social Security Number")
+    c.setFont("Helvetica", 11)
+    c.drawString(56, h - 134, v["name"])
+    c.drawString(338, h - 134, v["ssn"])
+    rows = [("3. Benefits Paid in 2025", v["3"], 48, h - 166),
+            ("4. Benefits Repaid to SSA in 2025", v["4"], 330, h - 166),
+            ("5. Net Benefits for 2025 (Box 3 minus Box 4)", v["5"], 48, h - 236),
+            ("6. Voluntary Federal Income Tax Withheld", v["6"], 330, h - 236)]
+    for label, value, x, y in rows:
+        c.setFont("Helvetica", 8)
+        c.drawString(x, y, "Box " + label)
+        c.setFont("Helvetica", 11)
+        c.drawString(x + 8, y - 18, value)
+    c.setFont("Helvetica", 7)
+    c.drawString(48, h - 318, "Form SSA-1099-SM (1-2026)  DO NOT RETURN THIS STATEMENT TO SSA.")
+    c.save()
+    found = extract_boxes(str(path), doc_type)
+    report[name] = {"missing_labels": [], "extracted": {k: v["value"] for k, v in found.items()}}
+
+
+ssa_1099(*SSA)
 print(json.dumps(report, indent=1))

@@ -13,10 +13,8 @@ not checked against the document.
 from __future__ import annotations
 
 import json
-from pathlib import Path
-from typing import Any
 
-from .models import Document, DocumentType, IncomeItem
+from .models import DocumentType
 from .llm import get_llm_call
 
 
@@ -31,6 +29,8 @@ def detect_document_type(text: str) -> DocumentType:
     # Form titles only: a W-2 that mentions unemployment or a student loan is still a W-2
     if "ssa-1099" in text_lower or "social security benefit statement" in text_lower:
         return DocumentType.SSA_1099
+    if "schedule k-1" in text_lower:          # before the 1099s: a K-1 prints "Interest income" (box 5)
+        return DocumentType.K1
     if "1099-b" in text_lower or "proceeds from broker" in text_lower:
         return DocumentType.FORM_1099_B
     if "1098-t" in text_lower or "tuition statement" in text_lower:
@@ -62,6 +62,37 @@ def detect_document_type(text: str) -> DocumentType:
     if "k-1" in text_lower or "schedule k-1" in text_lower:
         return DocumentType.K1
     return DocumentType.OTHER
+
+
+def _ticked_term(path: str) -> str | None:
+    """Form 1099-B box 2 on a fillable form: "short" or "long" when exactly one of the "Short-term gain or loss" /
+    "Long-term gain or loss" checkboxes is ticked (the checkbox sits on the label's line, to its right)."""
+    try:
+        import pdfplumber
+        from pypdf import PdfReader
+        reader = PdfReader(path)
+        found = set()
+        with pdfplumber.open(path) as pdf:
+            for page, plumbed in zip(reader.pages, pdf.pages):
+                height = float(page.mediabox.height)
+                words = plumbed.extract_words()
+                for annot in page.get("/Annots") or []:
+                    a = annot.get_object()
+                    state = a.get("/AS")
+                    if a.get("/Subtype") != "/Widget" or state in (None, "/Off"):
+                        continue
+                    x0, _, _, y1 = (float(v) for v in a["/Rect"])
+                    top = height - y1
+                    left = [w for w in words if abs(w["top"] - top) <= 5 and x0 - 120 <= w["x0"] < x0]
+                    for w in left:
+                        text = w["text"].lower()
+                        if text.startswith("short-term"):
+                            found.add("short")
+                        elif text.startswith("long-term"):
+                            found.add("long")
+        return found.pop() if len(found) == 1 else None
+    except Exception:
+        return None
 
 
 def _extract_text_from_pdf(path: str) -> str:
@@ -303,6 +334,11 @@ def parse_pdf(path: str, names: list[str] | None = None) -> tuple:
         terms = [t for t in ("short", "long") if f"{t} term" in lower]
         if len(terms) == 1:
             data["_term"] = terms[0]
+        else:
+            # The official Form 1099-B prints both, with a checkbox after each: the ticked one says
+            ticked = _ticked_term(path)
+            if ticked:
+                data["_term"] = ticked
     if proposed:
         data["_proposed"] = proposed
     # SSNs never reach the store in clear text: the preview and the proposals' quotes are redacted (names stay)

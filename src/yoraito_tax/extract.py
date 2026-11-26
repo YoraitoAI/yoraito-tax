@@ -77,7 +77,7 @@ BOX_LABELS: dict[str, dict[str, str]] = {
     "1099_r": {
         "gross_distribution": "1 Gross distribution",
         "taxable_amount": "2a Taxable amount",
-        "federal_withheld": "4 Federal income tax withheld",
+        "federal_withheld": "4 Federal income tax",      # the 1099-R prints "withheld" on the next line
         "payer_tin": "PAYER'S TIN",
     },
     "1099_b": {
