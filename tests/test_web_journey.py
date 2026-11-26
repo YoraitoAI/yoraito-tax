@@ -52,7 +52,7 @@ def test_the_journey_from_upload_to_drill_down(client, tmp_path):
     detail = client.get(f"/api/returns/{ret['id']}").json()
     assert detail["form_1040"]["1a"]["amount"] == 64000
     assert detail["form_1040"]["1a"]["from"] == [f"Wages from payer ({done['doc_id']})"]     # drill-down to the document
-    assert detail["documents"] == [{"doc_id": done["doc_id"], "type": "w2", "review": "to_review"}]
+    assert detail["documents"] == [{"doc_id": done["doc_id"], "type": "w2", "review": "to_review", "file": "w2.pdf"}]
     assert [q["key"] for q in detail["questions"]] == ["digital_assets"]
     client.post(f"/api/documents/{done['doc_id']}/review", json={"corrections": {"wages": 64100}})
     after = client.get(f"/api/returns/{ret['id']}").json()

@@ -159,11 +159,11 @@ function documents() {
   $("panel").innerHTML = `
     <div class="drop" id="drop">Drop W-2, 1099, 1098, SSA-1099 or K-1 PDFs here, or <label style="color:var(--accent);cursor:pointer"><u>choose files</u><input type="file" id="files" accept=".pdf,.csv" multiple hidden></label>.
       Values are read from the IRS box labels; a model only proposes, and nothing it proposes counts until you accept it.</div>
-    <table><thead><tr><th>Document</th><th>Type</th><th>Review</th><th></th></tr></thead><tbody>
-    ${r.documents.map(d => `<tr><td>${esc(d.doc_id)}</td><td>${esc(d.type.toUpperCase().replace("_", "-"))}</td>
+    <table><thead><tr><th>Document</th><th>File</th><th>Type</th><th>Review</th><th></th></tr></thead><tbody>
+    ${r.documents.map(d => `<tr><td>${esc(d.doc_id)}</td><td>${esc(d.file || "")}</td><td>${esc(d.type.toUpperCase().replace("_", "-"))}</td>
        <td>${d.review === "reviewed" ? '<span class="chip ok">reviewed</span>' : '<span class="chip warn">to review</span>'}</td>
        <td class="num"><button class="btn small ghost" data-doc="${d.doc_id}">Review</button></td></tr>`).join("")
-       || `<tr><td colspan="4" class="src">No documents yet.</td></tr>`}</tbody></table>
+       || `<tr><td colspan="5" class="src">No documents yet.</td></tr>`}</tbody></table>
     <div id="review"></div>`;
   const drop = $("drop");
   drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
@@ -188,7 +188,7 @@ async function showReview(docId) {
   openDoc = docId;
   const d = await (await api(`/api/documents/${docId}`)).json();
   const values = Object.entries(d.values), proposed = Object.entries(d.proposed);
-  $("review").innerHTML = `<div class="review"><h4>Review ${esc(d.type.toUpperCase().replace("_", "-"))} ${esc(docId)}</h4>
+  $("review").innerHTML = `<div class="review"><h4>Review ${esc(d.type.toUpperCase().replace("_", "-"))} ${esc(docId)}${d.file ? ` · ${esc(d.file)}` : ""}</h4>
     <table><thead><tr><th>Field</th><th class="num">Value</th><th>Found as</th><th>Page</th></tr></thead><tbody>
     ${values.map(([f, v]) => `<tr><td>${esc(f.replaceAll("_", " "))}</td>
       <td class="num"><input type="text" data-field="${esc(f)}" value="${esc(d.corrections[f] ? d.corrections[f].value : v.value)}" aria-label="${esc(f)}"></td>
@@ -217,10 +217,13 @@ function formTab() {
   const order = k => { const m = /^(\d+)(.*)$/.exec(k) || [0, 999, k]; return [Number(m[1]), m[2]]; };
   const lines = Object.entries(current.form_1040).sort((a, b) => {
     const [x, y] = [order(a[0]), order(b[0])]; return x[0] - y[0] || x[1].localeCompare(y[1]); });
+  // "(3f2a91c0)" in a line's source reads as the document's file name
+  const files = Object.fromEntries(current.documents.filter(d => d.file).map(d => [d.doc_id, d.file]));
+  const named = s => esc(s).replace(/\(([0-9a-f]{8})\)/g, (m, id) => files[id] ? `(${esc(files[id])})` : m);
   $("panel").innerHTML = `<div class="src" style="margin-bottom:8px">Click a line to see where it came from. Schedules attached: ${current.schedules.map(s => esc(s.replace("_", " "))).join(", ") || "none"}.</div>
     <table><thead><tr><th>Line</th><th class="num">Amount</th><th>From</th></tr></thead><tbody>
     ${lines.map(([line, e]) => `<tr class="click" data-line="${esc(line)}"><td>${esc(line)}</td><td class="num">${plain(e.amount)}</td>
-      <td class="src">${openLine === line ? e.from.map(esc).join("<br>") : esc(e.from[0] || "") + (e.from.length > 1 ? ` (+${e.from.length - 1})` : "")}</td></tr>`).join("")}
+      <td class="src">${openLine === line ? e.from.map(named).join("<br>") : named(e.from[0] || "") + (e.from.length > 1 ? ` (+${e.from.length - 1})` : "")}</td></tr>`).join("")}
     </tbody></table>`;
   document.querySelectorAll("[data-line]").forEach(tr => tr.onclick = () => { openLine = openLine === tr.dataset.line ? null : tr.dataset.line; formTab(); });
 }
@@ -287,7 +290,7 @@ async function allClients() {
         || `<tr><td colspan="5" class="src">No returns yet.</td></tr>`}</tbody></table></div>
     <h3 style="margin:18px 0 8px">Review queue</h3>
     <div class="panel"><table><thead><tr><th>Document</th><th>Client</th><th>Type</th><th class="num">Values</th><th class="num">Proposals</th></tr></thead><tbody>
-      ${queue.map(d => `<tr class="click" data-queue="${d.return_id}|${d.doc_id}"><td>${esc(d.doc_id)}</td><td>${esc(d.name)}</td>
+      ${queue.map(d => `<tr class="click" data-queue="${d.return_id}|${d.doc_id}"><td>${esc(d.file || d.doc_id)}</td><td>${esc(d.name)}</td>
         <td>${esc(d.type.toUpperCase().replace("_", "-"))}</td><td class="num">${d.values}</td><td class="num">${d.proposals}</td></tr>`).join("")
         || `<tr><td colspan="5" class="src">Nothing to review.</td></tr>`}</tbody></table></div>`;
   document.querySelectorAll("[data-open]").forEach(a => a.onclick = e => { e.preventDefault(); tab = "documents"; openReturn(a.dataset.open); });

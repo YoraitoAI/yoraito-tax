@@ -30,7 +30,8 @@ def return_facts(store, return_id: str) -> dict:
     items = store.get_income_items(return_id)
     form = form_1040(result, items)
     docs = store.conn.execute(
-        "SELECT d.id, d.type, COALESCE(d.review_status, 'to_review') FROM documents d JOIN tax_returns r "
+        "SELECT d.id, d.type, COALESCE(d.review_status, 'to_review'), "
+        "json_extract_string(d.extracted_data, '$._source_name') FROM documents d JOIN tax_returns r "
         "ON r.taxpayer_id = d.taxpayer_id AND r.tax_year_id = d.tax_year_id WHERE r.id = ?", [return_id]).fetchall()
     facts = {
         "tax_year": result.get("tax_year"), "filing_status": result.get("filing_status"),
@@ -41,7 +42,8 @@ def return_facts(store, return_id: str) -> dict:
                                if k in ("standard", "itemized")} or None,
         "form_1040": {line: {"amount": e["amount"], "from": e["from"]} for line, e in form["lines"].items()},
         "schedules": sorted(form["schedules"]),
-        "documents": [{"doc_id": d[0], "type": d[1], "review": d[2]} for d in docs],
+        "documents": [{"doc_id": d[0], "type": d[1], "review": d[2], **({"file": d[3]} if d[3] else {})}
+                      for d in docs],
         "to_complete": form["to_complete"],
     }
     state = result.get("state_info") or {}

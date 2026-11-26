@@ -77,7 +77,7 @@ def review_queue(store, year: int | None = None) -> list[dict]:
         data = json.loads(data) if isinstance(data, str) else (data or {})
         out.append({"doc_id": doc_id, "type": kind, "uploaded_at": str(uploaded or ""), "return_id": rid,
                     "name": f"{first} {last}".strip(), "values": len(data.get("_sources", {})),
-                    "proposals": len(data.get("_proposed", {}))})
+                    "proposals": len(data.get("_proposed", {})), "file": data.get("_source_name")})
     return out
 
 

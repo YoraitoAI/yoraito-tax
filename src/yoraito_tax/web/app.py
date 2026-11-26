@@ -195,7 +195,8 @@ def ingest_document(file: UploadFile = File(...), taxpayer_id: str = Form(...), 
     from yoraito_tax.returns import ingest_document as ingest
     store = TaxStore()
     try:
-        done = ingest(store, str(path), taxpayer_id, year, accept_proposals=accept_proposals)
+        done = ingest(store, str(path), taxpayer_id, year, accept_proposals=accept_proposals,
+                      source_name=file.filename)
     finally:
         store.close()
     return JSONResponse(content={**done, "extracted": done["values"]})
@@ -211,6 +212,7 @@ def get_document(doc_id: str):
         raise HTTPException(status_code=404, detail="Document not found")
     data = doc.get("extracted_data") or {}
     return JSONResponse(content={"doc_id": doc_id, "type": doc["type"], "review_status": doc.get("review_status"),
+                                 "file": data.get("_source_name"),
                                  "values": data.get("_sources", {}), "proposed": data.get("_proposed", {}),
                                  "corrections": data.get("_corrections", {})})
 

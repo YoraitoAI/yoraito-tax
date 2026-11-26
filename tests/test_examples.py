@@ -83,3 +83,10 @@ def test_the_okafor_return(client):
     assert {"schedule_c", "schedule_se", "form_8995"} <= set(r["schedules"])
     assert r["state"]["code"] == "CA" and r["state"]["tax"] == pytest.approx(775.45, abs=.01)
     assert any("Tax is owed" in c for c in r["checks"])
+
+
+def test_each_document_keeps_its_file_name(client):
+    r = _client_return(client, "Sam", "Okafor", "single", "CA", ["okafor-1099-nec", "okafor-1099-int"])
+    assert sorted(d["file"] for d in r["documents"]) == ["okafor-1099-int.pdf", "okafor-1099-nec.pdf"]
+    doc = r["documents"][0]
+    assert client.get(f"/api/documents/{doc['doc_id']}").json()["file"] == doc["file"]

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any
 
 from .calculator import calculate_full_return
@@ -72,12 +73,14 @@ def _summary(doc_id: str, doc_type: str, return_id: str | None, data: dict, item
 
 
 def ingest_document(store, path: str, taxpayer_id: str, year: int, accept_proposals: bool | list = False,
-                    parse=None) -> dict:
+                    parse=None, source_name: str | None = None) -> dict:
     """Read a document and add what it gives to the taxpayer's return for the year (if the return exists).
-    parse is parser.parse_pdf unless another reader is given."""
+    parse is parser.parse_pdf unless another reader is given. source_name is the file's own name (an upload is saved
+    under a generated one); it is kept with the document so every value can be traced to the file it came from."""
     if parse is None:
         from .parser import parse_pdf as parse
     doc_type, data = parse(path, names=_taxpayer_names(store, taxpayer_id))
+    data = {**data, "_source_name": Path(str(source_name or path).replace("\\", "/")).name}
     year_id = _year_id(store, year)
     doc = Document(id=uuid.uuid4().hex[:8], taxpayer_id=taxpayer_id, tax_year_id=year_id,
                    type=DocumentType(data.get("_document_type", doc_type.value)), file_path=path,
