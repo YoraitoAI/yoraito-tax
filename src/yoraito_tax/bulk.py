@@ -40,7 +40,10 @@ def return_status(store, return_id: str) -> dict:
         stage = "exported"
     else:
         stage = "ready"
-    return {"return_id": return_id, "stage": stage, "documents": len(docs),
+    from .prior_year import checklist
+    expected = checklist(store, return_id)
+    return {"return_id": return_id, "stage": stage, "documents": len(docs), "expected_missing": expected["missing"],
+            "expected_from": expected["from_year"],
             "to_review": len(result["unreviewed_documents"]), "open_questions": questions,
             # the form's whole-dollar line 34 (refund) or 37 (owed), as the web page and the PDF show it
             "refund_or_owed": (lines["34"] if "34" in lines else -lines.get("37", 0))

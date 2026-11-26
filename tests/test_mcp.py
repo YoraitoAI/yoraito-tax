@@ -31,7 +31,8 @@ def test_list_tools():
         assert {"tax_bulk_status", "tax_bulk_export"} <= set(names)   # bulk mode
         assert {"tax_bulk_import_clients", "tax_bulk_upload"} <= set(names)   # bulk upload
         assert {"tax_drive_sources", "tax_drive_sync"} <= set(names)   # connected folders
-        assert len(names) == 31
+        assert {"tax_prior_year_import", "tax_expected_documents"} <= set(names)   # last year's return
+        assert len(names) == 33
     asyncio.run(main())
 
 

@@ -98,6 +98,18 @@ yoraito-tax bulk upload examples/documents
 
 `make_client_list.py` writes the two client list files again.
 
+## Last year's returns
+
+`prior-year/` holds the three clients' 2024 returns: the official IRS 2024 forms, filled in and flattened to printed text the way tax software prints a return.
+
+| File | Forms | What it leads the app to expect for 2025 |
+|---|---|---|
+| `rivera-2024-return.pdf` | 1040, Schedule B | W-2s; 1099-INT from First Midwest Credit Union and from Prairie Savings Bank; 1099-DIV from Lakeshore Index Fund (with capital gain distributions) |
+| `chen-2024-return.pdf` | 1040, Schedules 1, D, E | 1099-R; SSA-1099; 1099-B; rent records for 88 Bayshore Rd; K-1 from Maple Street Partners LP; estimated tax payment records |
+| `okafor-2024-return.pdf` | 1040, Schedules 1, C, Form 8863 | 1099-INT; 1099-NEC/1099-K for Okafor Design Studio; 1098-E; 1098-T |
+
+Import them before the season's documents and every expected item is ticked off, except one. The Riveras' Prairie Savings Bank 1099-INT never arrives, so it is the one to ask the client about (an account closed in 2025?). The Riveras' 1099-G and 1098 show as new this year. `tests/test_prior_year.py` checks this. `make_prior_year.py` builds the three files again from the blank 2024 forms.
+
 ## Try them
 
 In the web app (`yoraito-tax web`), use **New return** for each client (pick the filing status and state), upload the client's files on the Documents tab, review each one, and answer the questions on the Tasks tab. The Form 1040 tab then shows the lines above, each with the file it came from.

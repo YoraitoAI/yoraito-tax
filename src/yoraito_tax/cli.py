@@ -155,6 +155,16 @@ def main(argv=None):
     td.add_argument("--validate", type=int, help="Validate tax data for a year")
     td.add_argument("--instructions", action="store_true", help="Show update instructions")
 
+    # Last year's return
+    prior = sub.add_parser("prior-year", help="Start this year's returns from last year's (Form 1040 PDFs)")
+    prior_sub = prior.add_subparsers(dest="action")
+    prior_import = prior_sub.add_parser("import", help="Read last year's returns: clients found or created, details "
+                                                       "filled in, this year's document checklist made")
+    prior_import.add_argument("paths", nargs="+")
+    prior_import.add_argument("--year", type=int, default=2025)
+    prior_list = prior_sub.add_parser("checklist", help="Documents expected from last year's return, and received")
+    prior_list.add_argument("return_id")
+
     # OneDrive / Google Drive / synced folders
     drive = sub.add_parser("drive", help="Read documents from OneDrive, Google Drive or a synced folder")
     drive_sub = drive.add_subparsers(dest="action")
@@ -638,6 +648,34 @@ def main(argv=None):
             print(get_update_instructions())
         else:
             print(f"Supported years: {list_supported_years()}")
+
+    elif args.cmd == "prior-year":
+        from .prior_year import PriorYearError, checklist, import_prior_year
+        store = TaxStore()
+        try:
+            if args.action == "import":
+                files = []
+                for raw in args.paths:
+                    p = Path(raw)
+                    files += sorted(p.glob("*.pdf")) if p.is_dir() else [p]
+                for f in files:
+                    try:
+                        r = import_prior_year(store, str(f), args.year)
+                        print(f"  {f.name} -> {r['name']} ({r['client']}, {r['filing_status'].replace('_', ' ')}): "
+                              f"{r['expected']} document(s) expected, {r['missing']} not yet received")
+                    except PriorYearError as error:
+                        print(f"  {f.name}: {error}")
+            else:
+                c = checklist(store, args.return_id)
+                if not c["items"]:
+                    print("No prior-year return on file for this return.")
+                for i in c["items"]:
+                    got = ", ".join(x["file"] or x["doc_id"] for x in i["received"])
+                    print(f"  [{i['status']}] {i['what']} ({i['why']}){' <- ' + got if got else ''}")
+                for u in c["unexpected"]:
+                    print(f"  [new this year] {u['file'] or u['doc_id']} ({u['type']})")
+        finally:
+            store.close()
 
     elif args.cmd == "drive":
         from . import drives

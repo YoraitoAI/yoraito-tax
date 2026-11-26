@@ -59,6 +59,29 @@ Every document is read the same way as a single upload and waits in the review q
 
 The dates of birth also decide the 65-or-older rules: the additional standard deduction and the Schedule 1-A deduction for seniors.
 
+### Last year's return: start each client from it
+
+A client's prior-year Form 1040 PDF, as tax software prints it or as a filled IRS form, fills in the client and says which documents to expect this year. Use **Last year's return** on a client's Documents tab, or **Import last year's returns (PDFs or ZIP)** on All clients for the whole book at once. Each client is found by SSN or name, or created with this year's return.
+
+**What is read.** It reads the 2024 and 2025 forms by position, the same way the app reads W-2s:
+- from Form 1040: names, SSNs, address, the ticked filing status, the dependents, and the amounts on lines 1a to 38;
+- from the schedules: Schedule B payers, Schedule 1 lines, the Schedule C business, Schedule D totals, Schedule E properties and partnerships, and whether Form 8863 is attached.
+
+**What fills in.** Only details still blank on the client are filled in. Dependents are added only when none are on file.
+
+**What to expect this year.** Last year's return becomes a checklist on the Tasks tab, for example:
+- a 1099-INT from each interest payer on last year's Schedule B;
+- a 1099-R, an SSA-1099 or a 1099-B where last year had pensions, Social Security or sales;
+- a K-1 from each partnership;
+- a 1098-E or 1098-T where Schedule 1 line 21 or Form 8863 was used;
+- records of estimated tax payments.
+
+Each item shows the line it came from ("2024 Schedule B line 1: $120") and turns to "received", with the file, when the document arrives. Documents that arrive without being expected are listed as new this year. All clients shows how many each client is still waiting for, and the first check on the return names them.
+
+SSNs read from the return are stored only on the client, encrypted. The facts kept with the return hold the last four digits.
+
+Command line: `yoraito-tax prior-year import returns-2024/` and `yoraito-tax prior-year checklist RETURN_ID`. AI clients: `tax_prior_year_import` (authorised folders) and `tax_expected_documents`.
+
 ### Connected folders: OneDrive and Google Drive
 
 Where clients' documents already land in a shared folder, connect it once and sync instead of uploading. Each sync reads the files that are new or changed since the last one (PDFs, and ZIPs of PDFs, in subfolders too). Each file is sorted to its client the same way as a bulk upload. A file already read is not read again until it changes. The **Connected folders** panel on the All clients page lists each folder, when it was last synced, and how many files were read; **Sync now** shows where each new file went.
@@ -133,7 +156,7 @@ yoraito-tax bulk export BATCH_ID --out-dir ./out   # add --force to include retu
 
 `yoraito-tax mcp` starts an MCP server, so Claude Desktop, Claude Code or another MCP client can work on returns with you. Add it to the client's MCP settings with the command `uv run yoraito-tax mcp` (run in this folder).
 
-The server has 31 tools: create taxpayers and returns, ingest and review documents, calculate, ask, explain, generate the forms and evidence pack, workpapers and leadsheet, bulk status and export, client list import and bulk upload, connected folders, and a return's history. Each tool is marked read, ask or write, and every call is recorded in an audit log. Files an AI client asks for are written inside the app's exports folder (or a folder you allowed with `YORAITO_TAX_INGEST_DIRS`), never anywhere else. Folders it can ingest are limited the same way.
+The server has 33 tools: create taxpayers and returns, ingest and review documents, calculate, ask, explain, generate the forms and evidence pack, workpapers and leadsheet, bulk status and export, client list import and bulk upload, last year's return, connected folders, and a return's history. Each tool is marked read, ask or write, and every call is recorded in an audit log. Files an AI client asks for are written inside the app's exports folder (or a folder you allowed with `YORAITO_TAX_INGEST_DIRS`), never anywhere else. Folders it can ingest are limited the same way.
 
 ## 6. Yoraito AI and models
 

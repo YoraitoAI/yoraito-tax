@@ -51,6 +51,14 @@ def return_facts(store, return_id: str) -> dict:
                           "status": state.get("status"), "starts_from": state.get("base_label", ""),
                           "notes": state.get("notes", ""), "source": state.get("source", "")}
     facts["checks"] = checks(result, form, facts["documents"], items)
+    from .prior_year import checklist
+    expected = checklist(store, return_id)
+    if expected["items"]:
+        facts["expected_documents"] = expected
+        waiting = [i["what"] for i in expected["items"] if i["status"] == "expected"]
+        if waiting:
+            facts["checks"].insert(0, f"{len(waiting)} document(s) expected from the {expected['from_year']} return "
+                                      f"have not arrived: {'; '.join(waiting)}.")
     return facts
 
 

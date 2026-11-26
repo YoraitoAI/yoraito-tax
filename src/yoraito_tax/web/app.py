@@ -135,6 +135,68 @@ def bulk_queue(year: int | None = None):
         store.close()
 
 
+def _saved_pdfs(files):
+    """Uploaded PDFs (and the PDFs inside uploaded ZIPs), saved under generated names: [(path, original name)]."""
+    import io
+    from yoraito_tax.bulk_upload import expand_zip
+    from yoraito_tax.safety import max_upload_bytes, save_upload
+    saved = []
+    for f in files:
+        if (f.filename or "").lower().endswith(".zip"):
+            data = f.file.read(max_upload_bytes() * 20 + 1)
+            for content, name in expand_zip(data):
+                saved.append((str(save_upload(io.BytesIO(content), name)), name))
+        else:
+            saved.append((str(save_upload(f.file, f.filename)), Path(f.filename or "").name))
+    return saved
+
+
+@app.post("/api/bulk/prior-year")
+def bulk_prior_year(files: list[UploadFile] = File(...), year: int = Form(2025)):
+    """Last year's returns (PDFs or a ZIP): each client found or created with this year's return, their details
+    filled in, and this year's document checklist made from what last year's return shows."""
+    from yoraito_tax.prior_year import PriorYearError, import_prior_year
+    from yoraito_tax.safety import UploadRefused
+    try:
+        saved = _saved_pdfs(files)
+    except UploadRefused as refused:
+        raise HTTPException(status_code=refused.status, detail=str(refused)) from None
+    store = TaxStore()
+    results = []
+    try:
+        for path, name in saved:
+            try:
+                results.append({"status": "read", **import_prior_year(store, path, year, source_name=name)})
+            except PriorYearError as error:
+                results.append({"status": "not read", "file": name, "error": str(error)})
+    finally:
+        store.close()
+    return JSONResponse(content={"results": results})
+
+
+@app.post("/api/returns/{return_id}/prior-year")
+def return_prior_year(return_id: str, file: UploadFile = File(...)):
+    """Last year's return for this client: details filled in and this year's checklist made."""
+    from yoraito_tax.prior_year import PriorYearError, import_prior_year
+    from yoraito_tax.safety import UploadRefused, save_upload
+    try:
+        path = save_upload(file.file, file.filename)
+    except UploadRefused as refused:
+        raise HTTPException(status_code=refused.status, detail=str(refused)) from None
+    store = TaxStore()
+    try:
+        row = store.conn.execute("SELECT r.taxpayer_id, y.year FROM tax_returns r JOIN tax_years y ON y.id = "
+                                 "r.tax_year_id WHERE r.id = ?", [return_id]).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Return not found")
+        done = import_prior_year(store, str(path), row[1], taxpayer_id=row[0], source_name=file.filename)
+    except PriorYearError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    finally:
+        store.close()
+    return JSONResponse(content=done)
+
+
 @app.get("/api/bulk/template")
 def bulk_template():
     """An Excel client list to fill in (headings, an example row, and notes)."""
