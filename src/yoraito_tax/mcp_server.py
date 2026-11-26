@@ -393,6 +393,31 @@ def tax_bulk_upload(directory: str, year: int = 2025) -> str:
     return json.dumps(done, indent=2, default=str)
 
 
+@tool(READ)
+def tax_drive_sources() -> str:
+    """The OneDrive, Google Drive and synced folders the firm connected, when each was last synced, and how many files
+    were read."""
+    from yoraito_tax import drives
+    store = TaxStore()
+    try:
+        return json.dumps(drives.sources(store), indent=2, default=str)
+    finally:
+        store.close()
+
+
+@tool(WRITE)
+def tax_drive_sync(source_id: str = "") -> str:
+    """Sync a connected folder (all of them if none is given): new and changed documents are read into their clients'
+    returns. Only folders the firm connected in the app or the command line can be synced."""
+    from yoraito_tax import drives
+    store = TaxStore()
+    try:
+        ids = [source_id] if source_id else [s["id"] for s in drives.sources(store)]
+        return json.dumps([drives.sync_source(store, sid) for sid in ids], indent=2, default=str)
+    finally:
+        store.close()
+
+
 @tool(WRITE)
 def tax_bulk_export(return_ids: list[str] | None = None, include_evidence: bool = True) -> str:
     """Export the IRS forms (and evidence packs) of ready returns (default: all of them) into a new folder under the

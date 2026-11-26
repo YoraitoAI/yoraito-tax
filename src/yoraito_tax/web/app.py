@@ -10,6 +10,7 @@ from fastapi import Body, FastAPI, Form, HTTPException, UploadFile, File
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from yoraito_tax.storage import TaxStore
+from yoraito_tax.safety import xml_text
 from yoraito_tax.models import Taxpayer, FilingStatus, TaxReturn, ReturnStatus
 from yoraito_tax.calculator import calculate_full_return
 from yoraito_tax.parser import parse_pdf, detect_document_type
@@ -221,6 +222,102 @@ def list_taxpayers():
     finally:
         store.close()
     return JSONResponse(content=[{"id": r[0], "name": f"{r[1]} {r[2]}".strip()} for r in rows])
+
+
+@app.get("/api/drives")
+def drives_list():
+    """Connected folders (OneDrive, Google Drive, synced folders on this computer), sign-in state, and the OneDrive /
+    Google Drive for desktop folders found here."""
+    from yoraito_tax import drives
+    store = TaxStore()
+    try:
+        found = drives.sources(store)
+    finally:
+        store.close()
+    return JSONResponse(content={
+        "sources": found, "sync_folders": drives.sync_folders(),
+        "providers": {k: {"name": v["name"], "configured": drives.configured(k), "signed_in": drives.signed_in(k),
+                          "setting": v["client_id_env"]} for k, v in drives.PROVIDERS.items()}})
+
+
+@app.post("/api/drives")
+def drives_add(payload: dict = Body(default={})):
+    """{"kind": "folder" | "onedrive" | "google_drive", "location", "name", "year"}"""
+    from yoraito_tax import drives
+    store = TaxStore()
+    try:
+        source = drives.add_source(store, str(payload.get("kind", "")), str(payload.get("location", "")),
+                                   str(payload.get("name", "")), int(payload.get("year") or 2025))
+    except PermissionError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from None
+    except drives.DriveError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    finally:
+        store.close()
+    return JSONResponse(content=source)
+
+
+@app.post("/api/drives/{source_id}/sync")
+def drives_sync(source_id: str):
+    """Read the new and changed files into their clients' returns."""
+    from yoraito_tax import drives
+    store = TaxStore()
+    try:
+        done = drives.sync_source(store, source_id)
+    except drives.DriveError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    finally:
+        store.close()
+    return JSONResponse(content=done)
+
+
+@app.delete("/api/drives/{source_id}")
+def drives_remove(source_id: str):
+    from yoraito_tax import drives
+    store = TaxStore()
+    try:
+        drives.remove_source(store, source_id)
+    finally:
+        store.close()
+    return JSONResponse(content={"removed": source_id})
+
+
+@app.get("/api/drives/signin/{kind}")
+def drives_signin(kind: str):
+    """The OneDrive or Google Drive sign-in address; it comes back to /oauth/<kind>/callback here."""
+    from yoraito_tax import drives
+    try:
+        return JSONResponse(content={"url": drives.start_login(kind, getattr(app.state, "port", DEFAULT_PORT))})
+    except drives.DriveError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+
+
+@app.post("/api/drives/signout/{kind}")
+def drives_signout(kind: str):
+    from yoraito_tax import drives
+    if kind not in drives.PROVIDERS:
+        raise HTTPException(status_code=404, detail="Unknown provider")
+    drives.sign_out(kind)
+    return JSONResponse(content={"signed_out": kind})
+
+
+@app.get("/oauth/{kind}/callback")
+def drives_callback(kind: str, code: str = "", state: str = "", error: str = "", error_description: str = ""):
+    """Where Microsoft or Google sends the browser after sign-in. Open without the session (a cross-site redirect
+    carries no SameSite=Strict cookie); the single-use state this app issued is what is checked."""
+    from fastapi.responses import RedirectResponse
+    from yoraito_tax import drives
+    home = f"http://127.0.0.1:{getattr(app.state, 'port', DEFAULT_PORT)}/"
+    if kind not in drives.PROVIDERS:
+        raise HTTPException(status_code=404, detail="Unknown provider")
+    if error or not code:
+        message = error_description or error or "no code"
+        return HTMLResponse(f"<p>Sign-in was not completed: {xml_text(message)}. <a href='{home}'>Back</a></p>", 400)
+    try:
+        drives.finish_login(kind, code, state)
+    except drives.DriveError as failure:
+        return HTMLResponse(f"<p>{xml_text(str(failure))} <a href='{home}'>Back</a></p>", 400)
+    return RedirectResponse(home + f"?connected={kind}", status_code=303)
 
 
 @app.post("/api/bulk/export")
@@ -571,6 +668,7 @@ def create_app(port: int, key: str | None = None):
     from yoraito_core.localapi import LocalGuard
     key = key or install_key()
     app.state.install_key = key
+    app.state.port = port                       # for the OneDrive / Google Drive sign-in return address
     return LocalGuard(app, port=port, install_key=lambda: key, open_paths=("/api/health", "/login"))
 
 

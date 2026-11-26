@@ -155,6 +155,25 @@ def main(argv=None):
     td.add_argument("--validate", type=int, help="Validate tax data for a year")
     td.add_argument("--instructions", action="store_true", help="Show update instructions")
 
+    # OneDrive / Google Drive / synced folders
+    drive = sub.add_parser("drive", help="Read documents from OneDrive, Google Drive or a synced folder")
+    drive_sub = drive.add_subparsers(dest="action")
+    drive_sub.add_parser("list", help="Connected folders, sign-in state, and sync folders found on this computer")
+    drive_add = drive_sub.add_parser("add", help="Connect a folder: folder PATH, onedrive PATH, google_drive PATH")
+    drive_add.add_argument("kind", choices=["folder", "onedrive", "google_drive"])
+    drive_add.add_argument("location")
+    drive_add.add_argument("--name", default="")
+    drive_add.add_argument("--year", type=int, default=2025)
+    drive_rm = drive_sub.add_parser("remove", help="Disconnect a folder")
+    drive_rm.add_argument("source_id")
+    drive_sync = drive_sub.add_parser("sync", help="Read new and changed files (every connected folder by default)")
+    drive_sync.add_argument("source_ids", nargs="*")
+    drive_sync.add_argument("--every", type=float, default=0, help="Keep syncing every N minutes")
+    drive_in = drive_sub.add_parser("signin", help="Sign in to OneDrive or Google Drive in the browser")
+    drive_in.add_argument("kind", choices=["onedrive", "google_drive"])
+    drive_out = drive_sub.add_parser("signout", help="Forget the OneDrive or Google Drive sign-in")
+    drive_out.add_argument("kind", choices=["onedrive", "google_drive"])
+
     # web
     web = sub.add_parser("web", help="Start web app")
     web.add_argument("--port", default="17845")
@@ -619,6 +638,52 @@ def main(argv=None):
             print(get_update_instructions())
         else:
             print(f"Supported years: {list_supported_years()}")
+
+    elif args.cmd == "drive":
+        from . import drives
+        store = TaxStore()
+        try:
+            if args.action == "add":
+                s = drives.add_source(store, args.kind, args.location, args.name, args.year, check_folder=False)
+                print(f"Connected {s['name']} ({s['kind']}, {s['location']}) for {s['year']}: id {s['id']}")
+            elif args.action == "remove":
+                drives.remove_source(store, args.source_id)
+                print(f"Disconnected {args.source_id}")
+            elif args.action == "signin":
+                drives.cli_login(args.kind)
+                print(f"Signed in to {drives.PROVIDERS[args.kind]['name']}.")
+            elif args.action == "signout":
+                drives.sign_out(args.kind)
+                print(f"Signed out of {drives.PROVIDERS[args.kind]['name']}.")
+            elif args.action == "sync":
+                import time as _time
+                while True:
+                    ids = args.source_ids or [s["id"] for s in drives.sources(store)]
+                    for sid in ids:
+                        r = drives.sync_source(store, sid)
+                        print(f"{r['source']}: {r['listed']} file(s), {r['new_or_changed']} new or changed, "
+                              f"{r['matched']} sorted to clients, {r['unmatched']} not matched")
+                        for x in r["results"]:
+                            how = f" ({x['matched_by']})" if x.get("matched_by") else ""
+                            print(f"  {x['file']} -> {x.get('client') or 'not matched'}{how}")
+                    if not args.every:
+                        break
+                    _time.sleep(args.every * 60)
+            else:
+                for s in drives.sources(store):
+                    print(f"  {s['id']}  {s['kind']:<12} {s['location']}  ({s['year']}; last sync "
+                          f"{s['last_sync'] or 'never'}; {s['files_read']} file(s) read)")
+                for kind, p in drives.PROVIDERS.items():
+                    state = "signed in" if drives.signed_in(kind) else (
+                        "not signed in" if drives.configured(kind) else f"set {p['client_id_env']}")
+                    print(f"  {p['name']}: {state}")
+                for f in drives.sync_folders():
+                    print(f"  {f['provider']} folder on this computer: {f['path']}")
+        except (drives.DriveError, PermissionError) as error:
+            print(f"Error: {error}")
+            sys.exit(1)
+        finally:
+            store.close()
 
     elif args.cmd == "web":
         import os

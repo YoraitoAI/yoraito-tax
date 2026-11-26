@@ -313,6 +313,51 @@ async function uploadMany(files) {
   });
 }
 
+// Connected folders: OneDrive, Google Drive, or their synced folder on this computer
+async function drivesPanel() {
+  const box = $("drives"); if (!box) return;
+  const d = await (await api("/api/drives")).json();
+  const p = d.providers;
+  const signin = k => p[k].configured
+    ? (p[k].signed_in ? `<span class="chip ok">${esc(p[k].name)}: signed in</span>` : `<button class="btn small ghost" data-signin="${k}">Sign in to ${esc(p[k].name)}</button>`)
+    : `<span class="src">${esc(p[k].name)}: set ${esc(p[k].setting)} to sign in</span>`;
+  box.innerHTML = `<h4>Connected folders</h4>
+    <p class="src">Documents saved to these folders are read into the right clients' returns on each sync. A OneDrive or Google Drive folder synced to this computer needs no sign-in.</p>
+    <table><thead><tr><th>Source</th><th>Folder</th><th>Year</th><th>Last sync</th><th class="num">Files read</th><th></th></tr></thead><tbody>
+    ${d.sources.map(s => `<tr><td>${esc(({folder: "Folder on this computer", onedrive: "OneDrive", google_drive: "Google Drive"})[s.kind])}</td>
+      <td>${esc(s.location)}</td><td>${s.year}</td><td class="src">${s.last_sync ? esc(s.last_sync.slice(0, 16).replace("T", " ")) : "never"}</td>
+      <td class="num">${s.files_read}${s.unmatched ? ` <span class="chip warn">${s.unmatched} unmatched</span>` : ""}</td>
+      <td class="num"><button class="btn small" data-sync="${s.id}">Sync now</button></td></tr>`).join("") || `<tr><td colspan="6" class="src">No folders connected yet.</td></tr>`}
+    </tbody></table>
+    <div class="row-end" style="justify-content:flex-start;gap:8px;flex-wrap:wrap;margin-top:10px">
+      <select id="drive-kind" aria-label="Kind of folder"><option value="folder">Folder on this computer</option><option value="onedrive">OneDrive (online)</option><option value="google_drive">Google Drive (online)</option></select>
+      <input id="drive-location" list="drive-found" placeholder="Folder" aria-label="Folder" style="min-width:320px">
+      <datalist id="drive-found">${d.sync_folders.map(f => `<option value="${esc(f.path)}">${esc(f.provider)}</option>`).join("")}</datalist>
+      <button class="btn small" id="drive-add">Connect folder</button> ${signin("onedrive")} ${signin("google_drive")}</div>
+    <div id="drive-result"></div>`;
+  document.querySelectorAll("[data-signin]").forEach(b => b.onclick = async () => {
+    const r = await (await api(`/api/drives/signin/${b.dataset.signin}`)).json(); location.href = r.url; });
+  document.querySelectorAll("[data-sync]").forEach(b => b.onclick = async () => {
+    b.disabled = true; b.textContent = "Syncing…";
+    try {
+      const r = await (await api(`/api/drives/${b.dataset.sync}/sync`, {method: "POST"})).json();
+      await loadReturns(); await allClients();
+      $("drive-result").innerHTML = `<h4>Sync: ${esc(r.source)}</h4><p class="src">${r.listed} file(s) in the folder: ${r.new_or_changed} new or changed, ${r.unchanged} already read. ${r.matched} sorted to their clients${r.unmatched ? `, ${r.unmatched} not matched` : ""}.</p>
+        ${r.results.length ? `<table><thead><tr><th>File</th><th>Client</th><th>How it was matched</th><th>Type</th></tr></thead><tbody>${r.results.map(x =>
+          `<tr><td>${esc(x.file)}</td><td>${esc(x.client || "")}</td><td class="src">${esc(x.matched_by || x.reason || x.error || "")}</td><td>${x.type ? esc(kind(x.type)) : '<span class="chip warn">not matched</span>'}</td></tr>`).join("")}</tbody></table>` : ""}`;
+      $("drive-result").scrollIntoView({block: "nearest"});
+    } catch (e) { toast(e.message); b.disabled = false; b.textContent = "Sync now"; }
+  });
+  $("drive-kind").onchange = () => $("drive-location").placeholder = $("drive-kind").value === "folder" ? "Folder" : "Folder path, e.g. Clients 2025";
+  $("drive-add").onclick = async () => {
+    try {
+      await api("/api/drives", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({kind: $("drive-kind").value, location: $("drive-location").value, year: 2025})});
+      toast("Folder connected"); await drivesPanel();
+    } catch (e) { toast(e.message); }
+  };
+}
+
 const STAGES = {needs_documents: ["needs documents", "warn"], to_review: ["to review", "warn"],
                 questions: ["questions open", "warn"], ready: ["ready", "ok"], exported: ["exported", "ok"],
                 error: ["error", "warn"]};
@@ -331,6 +376,7 @@ async function allClients() {
       <label class="btn ghost" for="bulk-files">Bulk upload documents (PDFs or ZIP)</label><input type="file" id="bulk-files" accept=".pdf,.zip" multiple hidden>
       <a class="src" href="/api/bulk/template" style="align-self:center">Download the client list template</a></div>
       <div id="bulk-result"></div></div>
+    <div class="panel bulk" id="drives"></div>
     <div class="panel"><table><thead><tr><th><input type="checkbox" id="pick-all" aria-label="Select every ready return"></th>
       <th>Client</th><th>Year</th><th>Stage</th><th class="num">Refund / owed</th></tr></thead><tbody>
       ${clients.map(c => `<tr><td><input type="checkbox" data-pick="${c.return_id}" ${c.stage === "ready" || c.stage === "exported" ? "" : "disabled"} aria-label="Export ${esc(c.name)}"></td>
@@ -347,6 +393,7 @@ async function allClients() {
   document.querySelectorAll("[data-queue]").forEach(tr => tr.onclick = () => {
     const [rid, doc] = tr.dataset.queue.split("|"); tab = "documents"; openDoc = doc; openReturn(rid);
   });
+  drivesPanel().catch(e => toast(e.message));
   $("client-list").onchange = e => e.target.files[0] && importClients(e.target.files[0]).catch(err => toast(err.message));
   $("bulk-files").onchange = e => e.target.files.length && uploadMany([...e.target.files]).catch(err => toast(err.message));
   $("pick-all").onchange = e => document.querySelectorAll("[data-pick]:not(:disabled)").forEach(c => c.checked = e.target.checked);
@@ -375,6 +422,9 @@ $("new-form").onsubmit = async e => {
   tab = "documents"; await loadReturns(created.id);
 };
 loadReturns().catch(e => toast(e.message));
+if (new URLSearchParams(location.search).get("connected")) {     // back from OneDrive / Google Drive sign-in
+  history.replaceState(null, "", "/"); allClients().then(() => toast("Signed in")).catch(e => toast(e.message));
+}
 </script>
 </body>
 </html>
