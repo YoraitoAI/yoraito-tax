@@ -167,6 +167,19 @@ def return_inputs(store, return_id: str, state: str = "") -> dict:
     }
 
 
+def stored_form_1040(store, return_id: str, result: dict | None = None, state: str = "") -> tuple[dict, dict]:
+    """(the calculation, its Form 1040 lines) for a stored return, with each document's type and data, so that
+    withholding goes on the right line (25a W-2, 25b 1099 and SSA-1099, 25c other) on every surface, as on the PDF."""
+    from .forms import form_1040
+    if result is None:
+        result = calculate_stored_return(store, return_id, state)
+    items = store.get_income_items(return_id)
+    documents = store.get_return_documents(return_id)
+    types = {d["id"]: d["type"] for d in documents}
+    data = {d["id"]: d.get("extracted_data") or {} for d in documents}
+    return result, form_1040(result, items, types, data)
+
+
 def calculate_stored_return(store, return_id: str, state: str = "") -> dict:
     """The stored return calculated the same way on every surface. Schedule A is used when the itemized deductions are
     larger than the standard deduction; the result lists the documents not yet reviewed."""

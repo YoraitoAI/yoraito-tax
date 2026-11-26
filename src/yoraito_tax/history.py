@@ -42,10 +42,8 @@ def _tenant(store, return_id: str) -> str:
 
 def snapshot_return(store, return_id: str) -> dict:
     """Write the return's current lines as a snapshot (none if nothing changed since the last one)."""
-    from .forms import form_1040
-    from .returns import calculate_stored_return
-    result = calculate_stored_return(store, return_id)
-    form = form_1040(result, store.get_income_items(return_id))
+    from .returns import stored_form_1040
+    result, form = stored_form_1040(store, return_id)
     rows = [("1040", line, e) for line, e in form["lines"].items()]
     rows += [(kind, line, e) for kind, s in form["schedules"].items() for line, e in s["lines"].items()]
     table = pa.table({

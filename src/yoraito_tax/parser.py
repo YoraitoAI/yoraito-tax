@@ -315,7 +315,12 @@ def parse_pdf(path: str, names: list[str] | None = None) -> tuple:
     data: dict = {field: found["value"] for field, found in boxes.items()}
     data["_sources"] = boxes
     proposed: dict = {}
-    wanted = [f for f in BOX_LABELS.get(doc_type.value, {}) if f not in boxes and f not in ID_FIELDS]
+    # Ask a model only for boxes whose label is not on the page (a scan, another layout): a box whose label is printed
+    # and has no value is empty, as most W-2 boxes 7 to 14 are
+    from .extract import _tokens
+    printed = " " + " ".join(_tokens(text)) + " "
+    wanted = [f for f, label in BOX_LABELS.get(doc_type.value, {}).items()
+              if f not in boxes and f not in ID_FIELDS and f" {' '.join(_tokens(label))} " not in printed]
     if wanted or doc_type.value not in BOX_LABELS:
         llm = get_llm_call()
         if llm is not None:
@@ -324,7 +329,13 @@ def parse_pdf(path: str, names: list[str] | None = None) -> tuple:
             data["_model"] = {"chunks": result["chunks"], "redacted": result["redacted"], "rejected": result["rejected"]}
         for field, value in _table_extract(text, doc_type, _extract_tables_from_pdf(path)).items():
             proposed.setdefault(field, {"value": value, "quote": field.replace("_", " "), "method": "table"})
+        # Only fields this document type has, with a value: an IRS form's raw field names
+        # ("topmostSubform[0].CopyA[0]...") and checkbox states ("/Off") are not proposals
+        from .extract import BOX_LABELS
+        known = set(BOX_LABELS.get(doc_type.value, {})) | {"employer", "employer_ein", "ssn"}
         for field, value in _acroform_to_standard(_extract_acroform_fields(path)).items():
+            if field not in known or str(value).startswith("/") or value in ("", None):
+                continue
             if field not in boxes:
                 proposed.setdefault(field, {"value": value, "quote": f"form field {field}", "method": "form_field_name"})
     if doc_type.value == "1099_b":

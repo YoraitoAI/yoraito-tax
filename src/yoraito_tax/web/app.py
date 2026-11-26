@@ -46,7 +46,7 @@ from yoraito_tax.returns import RETURN_QUESTIONS as QUESTIONS  # noqa: E402  (th
 @app.get("/api/returns")
 def list_returns():
     """Every return with its taxpayer, year, status, the result and how many documents are still to review."""
-    from yoraito_tax.returns import calculate_stored_return
+    from yoraito_tax.returns import stored_form_1040
     store = TaxStore()
     try:
         rows = store.conn.execute(
@@ -56,8 +56,10 @@ def list_returns():
         out = []
         for rid, status_f, status, year, first, last in rows:
             try:
-                result = calculate_stored_return(store, rid)
-                refund, to_review = result["refund_or_owed"], len(result["unreviewed_documents"])
+                result, form = stored_form_1040(store, rid)
+                lines = {k: e["amount"] for k, e in form["lines"].items()}
+                refund = lines["34"] if "34" in lines else -lines.get("37", 0)   # the form's whole-dollar line
+                to_review = len(result["unreviewed_documents"])
             except ValueError:
                 refund, to_review = None, 0
             out.append({"id": rid, "name": f"{first} {last}".strip(), "year": year, "filing_status": status_f,

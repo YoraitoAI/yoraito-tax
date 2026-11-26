@@ -24,10 +24,8 @@ def _answers_needed(store, return_id: str, schedules: list[str]) -> list[str]:
 
 def return_status(store, return_id: str) -> dict:
     """One return's stage, with what is left."""
-    from .forms import form_1040
-    from .returns import calculate_stored_return
-    result = calculate_stored_return(store, return_id)
-    form = form_1040(result, store.get_income_items(return_id))
+    from .returns import stored_form_1040
+    result, form = stored_form_1040(store, return_id)
     docs = store.get_return_documents(return_id)
     questions = _answers_needed(store, return_id, list(form["schedules"]))
     exported = store.get_answers(return_id).get("_exported_lines")
@@ -44,7 +42,9 @@ def return_status(store, return_id: str) -> dict:
         stage = "ready"
     return {"return_id": return_id, "stage": stage, "documents": len(docs),
             "to_review": len(result["unreviewed_documents"]), "open_questions": questions,
-            "refund_or_owed": round(result["refund_or_owed"], 2), "total_tax": round(result["total_tax"], 2)}
+            # the form's whole-dollar line 34 (refund) or 37 (owed), as the web page and the PDF show it
+            "refund_or_owed": lines["34"] if "34" in lines else -lines.get("37", 0),
+            "total_tax": round(result["total_tax"], 2)}
 
 
 def client_list(store, year: int | None = None) -> list[dict]:

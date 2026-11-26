@@ -26,7 +26,7 @@ Use them to try the app, to demo it, or to check a change end to end. `tests/tes
 | 12e Standard deduction (more than the $18,567 they could itemize: mortgage interest plus state tax) | 31,500 |
 | 15 Taxable income | 111,590 |
 | 16 Tax (qualified dividends and gains at 15%) | 14,294 |
-| 25 Federal tax withheld (W-2s and 1099-G) | 12,920 |
+| 25a / 25b / 25d Federal tax withheld: W-2s / 1099-G / total | 12,500 / 420 / 12,920 |
 | 37 Amount owed | 1,374 |
 
 Illinois (verified 2025 figures): ($143,090 AGI - 2 x $2,850 exemptions) x 4.95% = **$6,800.81**.
@@ -78,7 +78,7 @@ The app flags the amount owed (estimated payments, Form 2210) and asks for the s
 | 12e Standard deduction | 15,750 |
 | 15 Taxable income | 66,490 |
 | 16 Tax (the gain at 15%) | 9,119 |
-| 25 Federal tax withheld | 3,600 |
+| 25b Federal tax withheld (1099-R) | 3,600 |
 | 37 Amount owed | 5,519 |
 
 Florida has no income tax. The app asks for what no document holds: the rental property's address and days rented (Schedule E line 1), the partnership's EIN in Schedule E Part II, and whether the broker reported the basis (1099-B box 12).

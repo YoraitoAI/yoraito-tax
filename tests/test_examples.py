@@ -91,9 +91,9 @@ CHEN = ["chen-ssa-1099", "chen-1099-r", "chen-1099-b", "chen-1099-misc", "chen-k
 
 def test_the_rivera_return(client):
     r = _client_return(client, "Jordan", "Rivera", "married_filing_jointly", "IL", RIVERA)
-    assert _lines(r, ["1a", "2b", "3a", "3b", "7a", "8", "9", "11a", "12e", "15", "16", "25a", "37"]) == {
+    assert _lines(r, ["1a", "2b", "3a", "3b", "7a", "8", "9", "11a", "12e", "15", "16", "25a", "25b", "25d", "37"]) == {
         "1a": 136700, "2b": 640, "3a": 900, "3b": 1250, "7a": 300, "8": 4200, "9": 143090, "11a": 143090,
-        "12e": 31500, "15": 111590, "16": 14294, "25a": 12920, "37": 1374}
+        "12e": 31500, "15": 111590, "16": 14294, "25a": 12500, "25b": 420, "25d": 12920, "37": 1374}
     assert r["state"]["code"] == "IL" and r["state"]["status"] == "verified"
     assert r["state"]["tax"] == pytest.approx((143090 - 2 * 2850) * .0495, abs=.01)
     assert all(d["review"] == "reviewed" for d in r["documents"]) and len(r["documents"]) == 6
@@ -111,9 +111,9 @@ def test_the_okafor_return(client):
 
 def test_the_chen_return(client):
     r = _client_return(client, "Margaret", "Chen", "single", "FL", CHEN)
-    assert _lines(r, ["5b", "6a", "6b", "7a", "8", "9", "15", "16", "25a", "37"]) == {
+    assert _lines(r, ["5b", "6a", "6b", "7a", "8", "9", "15", "16", "25a", "25b", "37"]) == {
         "5b": 36000, "6a": 28400, "6b": 24140, "7a": 6000, "8": 16100, "9": 82240, "15": 66490, "16": 9119,
-        "25a": 3600, "37": 5519}
+        "25a": None, "25b": 3600, "37": 5519}
     assert {"schedule_d", "schedule_e", "form_8949"} <= set(r["schedules"])
     assert r["state"]["tax"] == 0 and r["state"]["status"] == "verified"
 
@@ -123,3 +123,26 @@ def test_each_document_keeps_its_file_name(client):
     assert sorted(d["file"] for d in r["documents"]) == sorted(f"{n}.pdf" for n in OKAFOR)
     doc = r["documents"][0]
     assert client.get(f"/api/documents/{doc['doc_id']}").json()["file"] == doc["file"]
+
+
+def test_official_forms_give_no_raw_field_proposals_and_ask_no_model():
+    # Before: every filled field was proposed under its raw name ("topmostSubform[0].CopyA[0]...", checkbox "/Off"),
+    # and a model was asked about every empty box (W-2 boxes 7 to 14) on every document
+    from unittest.mock import MagicMock
+    from yoraito_tax.parser import parse_pdf
+    llm = MagicMock(return_value="{}")
+    with patch("yoraito_tax.parser.get_llm_call", return_value=llm):
+        for name in EXPECTED:
+            _, data = parse_pdf(str(DOCS / f"{name}.pdf"))
+            assert not any("[" in f or str(p.get("value", "")).startswith("/")
+                           for f, p in (data.get("_proposed") or {}).items()), name
+    assert not llm.called
+
+
+def test_a_bulk_export_marks_the_return_exported(client):
+    r = _client_return(client, "Jordan", "Rivera", "married_filing_jointly", "IL", RIVERA)
+    stage = {c["return_id"]: c["stage"] for c in client.get("/api/bulk/clients").json()}
+    assert stage[r["id"]] == "ready"
+    assert client.post("/api/bulk/export", json={"return_ids": [r["id"]]}).status_code == 200
+    stage = {c["return_id"]: c["stage"] for c in client.get("/api/bulk/clients").json()}
+    assert stage[r["id"]] == "exported"         # the web view's lines and the PDF's lines are now the same

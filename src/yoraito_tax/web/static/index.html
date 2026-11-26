@@ -10,7 +10,7 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
   button { font: inherit; cursor: pointer; }
-  .app { display: grid; grid-template-columns: 290px 1fr; min-height: 100vh; }
+  .app { display: grid; grid-template-columns: 290px minmax(0, 1fr); min-height: 100vh; }
   aside { background: var(--card); border-right: 1px solid var(--line); padding: 18px 14px; }
   aside h1 { font-size: 17px; letter-spacing: .2px; margin-bottom: 2px; }
   aside .sub { color: var(--muted); font-size: 12px; margin-bottom: 16px; }
@@ -26,7 +26,8 @@
   .chip { display: inline-block; font-size: 11.5px; border-radius: 99px; padding: 1px 8px; margin-left: 4px; }
   .chip.warn { background: var(--warn-soft); color: var(--warn); }
   .chip.ok { background: #e6f3ea; color: var(--good); }
-  main { padding: 22px 28px; max-width: 1060px; }
+  main { padding: 22px 28px; max-width: 1060px; min-width: 0; }
+  .panel { overflow-x: auto; }
   .empty { color: var(--muted); margin-top: 60px; text-align: center; }
   .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 16px; }
   .head h2 { font-size: 21px; }
@@ -62,7 +63,7 @@
   textarea { width: 100%; min-height: 70px; border: 1px solid var(--line); border-radius: 8px; padding: 9px; font: inherit; }
   .answer { margin-top: 12px; white-space: pre-wrap; background: var(--bg); border-radius: 8px; padding: 12px; }
   .note { color: var(--warn); font-size: 12.5px; margin-top: 6px; }
-  dialog { border: 1px solid var(--line); border-radius: 12px; padding: 18px; width: 380px; }
+  dialog { border: 1px solid var(--line); border-radius: 12px; padding: 18px; width: 380px; margin: auto; }
   dialog label { display: block; margin: 8px 0 3px; color: var(--muted); font-size: 12.5px; }
   dialog input, dialog select { width: 100%; padding: 7px; border: 1px solid var(--line); border-radius: 6px; }
   .row-end { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
@@ -140,7 +141,7 @@ function render() {
   $("main").innerHTML = `
     <div class="head"><div><h2>${esc(r.name)}</h2><div class="meta">${r.tax_year} · ${esc(r.filing_status.replaceAll("_", " "))} · ${r.deduction} deduction</div></div></div>
     <div class="figures">
-      <div class="fig big"><small>${owed ? "Amount owed (line 37)" : "Refund (line 34)"}</small><b>${money(Math.abs(t.refund_or_owed))}</b></div>
+      <div class="fig big"><small>${owed ? "Amount owed (line 37)" : "Refund (line 34)"}</small><b>${money(r.form_1040[owed ? "37" : "34"] ? r.form_1040[owed ? "37" : "34"].amount : Math.abs(t.refund_or_owed))}</b></div>
       <div class="fig"><small>Total tax (line 24)</small><b>${money(t.total_tax)}</b></div>
       <div class="fig"><small>Payments (line 33)</small><b>${money(t.total_payments)}</b></div>
       <div class="fig"><small>Adjusted gross income</small><b>${money(t.agi)}</b></div>
@@ -286,7 +287,7 @@ async function allClients() {
       ${clients.map(c => `<tr><td><input type="checkbox" data-pick="${c.return_id}" ${c.stage === "ready" || c.stage === "exported" ? "" : "disabled"} aria-label="Export ${esc(c.name)}"></td>
         <td><a href="#" data-open="${c.return_id}">${esc(c.name)}</a></td><td>${c.year}</td>
         <td><span class="chip ${stage(c)[1]}">${esc(stage(c)[0])}</span>${(c.open_questions || []).length ? ` <span class="src">${c.open_questions.length} question(s)</span>` : ""}</td>
-        <td class="num">${c.refund_or_owed != null ? money(c.refund_or_owed) : ""}</td></tr>`).join("")
+        <td class="num">${c.refund_or_owed == null ? "" : c.refund_or_owed < 0 ? `owes ${money(-c.refund_or_owed)}` : `refund ${money(c.refund_or_owed)}`}</td></tr>`).join("")
         || `<tr><td colspan="5" class="src">No returns yet.</td></tr>`}</tbody></table></div>
     <h3 style="margin:18px 0 8px">Review queue</h3>
     <div class="panel"><table><thead><tr><th>Document</th><th>Client</th><th>Type</th><th class="num">Values</th><th class="num">Proposals</th></tr></thead><tbody>

@@ -24,11 +24,9 @@ SYSTEM = ("You are Yoraito AI, helping a preparer with a US individual tax retur
 def return_facts(store, return_id: str) -> dict:
     """The facts of a stored return: totals, the 1040 lines with their sources, the schedules attached, the
     documents with their review status, and the checks."""
-    from .forms import form_1040
-    from .returns import calculate_stored_return
-    result = calculate_stored_return(store, return_id)
+    from .returns import stored_form_1040
+    result, form = stored_form_1040(store, return_id)
     items = store.get_income_items(return_id)
-    form = form_1040(result, items)
     docs = store.conn.execute(
         "SELECT d.id, d.type, COALESCE(d.review_status, 'to_review'), "
         "json_extract_string(d.extracted_data, '$._source_name') FROM documents d JOIN tax_returns r "
