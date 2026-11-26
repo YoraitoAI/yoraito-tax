@@ -43,7 +43,8 @@ def return_status(store, return_id: str) -> dict:
     return {"return_id": return_id, "stage": stage, "documents": len(docs),
             "to_review": len(result["unreviewed_documents"]), "open_questions": questions,
             # the form's whole-dollar line 34 (refund) or 37 (owed), as the web page and the PDF show it
-            "refund_or_owed": lines["34"] if "34" in lines else -lines.get("37", 0),
+            "refund_or_owed": (lines["34"] if "34" in lines else -lines.get("37", 0))
+            if docs or store.get_income_items(return_id) else None,          # nothing yet: no refund to show
             "total_tax": round(result["total_tax"], 2)}
 
 

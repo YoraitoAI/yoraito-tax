@@ -59,6 +59,8 @@ def list_returns():
                 result, form = stored_form_1040(store, rid)
                 lines = {k: e["amount"] for k, e in form["lines"].items()}
                 refund = lines["34"] if "34" in lines else -lines.get("37", 0)   # the form's whole-dollar line
+                if not store.get_return_documents(rid) and not store.get_income_items(rid):
+                    refund = None                                                # nothing on the return yet
                 to_review = len(result["unreviewed_documents"])
             except ValueError:
                 refund, to_review = None, 0

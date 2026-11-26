@@ -167,3 +167,9 @@ def test_older_bulk_paths_keep_status_and_file_names(client):
         done = client.post("/api/ingest/batch", files=[("files", ("okafor-1099-int.pdf", fh, "application/pdf"))],
                            data={"taxpayer_id": "tq", "year": "2025"}).json()
     assert client.get(f"/api/documents/{done['results'][0]['doc_id']}").json()["file"] == "okafor-1099-int.pdf"
+
+
+def test_a_return_with_nothing_on_it_shows_no_refund(client):
+    _import(client)
+    assert {r["refund_or_owed"] for r in client.get("/api/returns").json()} == {None}      # was "refund $0"
+    assert {c["refund_or_owed"] for c in client.get("/api/bulk/clients").json()} == {None}

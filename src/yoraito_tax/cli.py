@@ -508,7 +508,8 @@ def main(argv=None):
         clients = client_list(store, args.year)
         store.close()
         for c in clients:
-            money = f"{'refund' if c.get('refund_or_owed', 0) >= 0 else 'owes'} {abs(c.get('refund_or_owed', 0)):,.0f}"
+            amount = c.get("refund_or_owed")
+            money = "" if amount is None else f"{'refund' if amount >= 0 else 'owes'} {abs(amount):,.0f}"
             print(f"  [{c['stage']}] {c['name']} {c['year']} ({c['return_id']}) {money}")
 
     elif args.cmd == "bulk" and args.action == "queue":
