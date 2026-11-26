@@ -84,7 +84,7 @@ Command line: `yoraito-tax prior-year import returns-2024/` and `yoraito-tax pri
 
 ### Connected folders: OneDrive and Google Drive
 
-Where clients' documents already land in a shared folder, connect it once and sync instead of uploading. Each sync reads the files that are new or changed since the last one (PDFs, and ZIPs of PDFs, in subfolders too). Each file is sorted to its client the same way as a bulk upload. A file already read is not read again until it changes. The **Connected folders** panel on the All clients page lists each folder, when it was last synced, and how many files were read; **Sync now** shows where each new file went.
+Where clients' documents already land in a shared folder, connect it once and sync instead of uploading. Each sync reads the files that are new or changed since the last one (PDFs, and ZIPs of PDFs, in subfolders too). Each file is sorted to its client the same way as a bulk upload. A file already read is not read again until it changes. A file that matches no client is held, and each sync checks it again against the client list, so documents that arrive before their client is added are sorted once the client is. One you assign by hand is not checked again. The **Connected folders** panel on the All clients page lists each folder, when it was last synced, and how many files were read; **Sync now** shows where each new file went.
 
 There are three ways to connect:
 
@@ -144,6 +144,20 @@ In the web app the files are on a return's Export tab, under **For your tax soft
 
 SSNs appear as their last four digits, as on the app's IRS forms.
 
+### Sending returns where the firm works
+
+**Send to** on All clients sends each ticked client's IRS forms, input sheet, source documents and Form 8949 sales to one of two places.
+
+**A folder.** Each client's files go into `<folder>/<Client_Year>/`. Use a OneDrive, Google Drive or SharePoint folder synced to this computer, or any folder the firm's document portal or tax software picks files up from. From the web app or an AI client the folder must be inside a sync folder, the app's exports folder or inbox, or a folder in `YORAITO_TAX_INGEST_DIRS`.
+
+**Karbon.** In Karbon, create an API application (Settings > Connected Apps > API Applications). It gives a bearer token (a GUID) and an access key (a JWT, starting `eyJ`); use **Connect Karbon** to keep both in the operating system's keychain. Each client's files are uploaded to their Karbon contact, found by the email on the client list, or else by exact full name. A client with no matching contact, or more than one, is skipped with the reason; nothing is sent to a guess.
+
+The IRS forms carry the client's SSN when one is on file, as a return sent to a portal does.
+
+Command line: `yoraito-tax send folder FOLDER RETURN_ID ...`, `yoraito-tax send karbon RETURN_ID ...`, `yoraito-tax send karbon-setup`. AI clients can write to a folder (`tax_send_to_folder`); sending to Karbon is left to the person.
+
+Other portals were checked but not built. SmartVault's API signs in with an RSA key pair and a user authorization, and its upload steps were not fully documented on the pages read. Canopy publishes no developer documentation. SurePrep's API is enabled per firm by SurePrep, and CCH Axcess Document needs a Wolters Kluwer Open Integration licence. For these, sending to the folder the portal syncs works today.
+
 ## 4. The command line
 
 Everything in the web app can be done from a terminal. `uv run yoraito-tax --help` lists the commands; the common ones:
@@ -172,7 +186,7 @@ yoraito-tax bulk export BATCH_ID --out-dir ./out   # add --force to include retu
 
 `yoraito-tax mcp` starts an MCP server, so Claude Desktop, Claude Code or another MCP client can work on returns with you. Add it to the client's MCP settings with the command `uv run yoraito-tax mcp` (run in this folder).
 
-The server has 34 tools: create taxpayers and returns, ingest and review documents, calculate, ask, explain, generate the forms and evidence pack, workpapers and leadsheet, bulk status and export, client list import and bulk upload, last year's return, exports for tax software, connected folders, and a return's history. Each tool is marked read, ask or write, and every call is recorded in an audit log. Files an AI client asks for are written inside the app's exports folder (or a folder you allowed with `YORAITO_TAX_INGEST_DIRS`), never anywhere else. Folders it can ingest are limited the same way.
+The server has 35 tools: create taxpayers and returns, ingest and review documents, calculate, ask, explain, generate the forms and evidence pack, workpapers and leadsheet, bulk status and export, client list import and bulk upload, last year's return, exports for tax software, sending to a folder, connected folders, and a return's history. Each tool is marked read, ask or write, and every call is recorded in an audit log. Files an AI client asks for are written inside the app's exports folder (or a folder you allowed with `YORAITO_TAX_INGEST_DIRS`), never anywhere else. Folders it can ingest are limited the same way.
 
 ## 6. Yoraito AI and models
 

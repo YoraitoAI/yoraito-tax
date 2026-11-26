@@ -155,6 +155,17 @@ def main(argv=None):
     td.add_argument("--validate", type=int, help="Validate tax data for a year")
     td.add_argument("--instructions", action="store_true", help="Show update instructions")
 
+    # Sending returns where the firm works
+    send = sub.add_parser("send", help="Send returns' IRS forms and tax software files to a folder or Karbon")
+    send_sub = send.add_subparsers(dest="action")
+    send_folder = send_sub.add_parser("folder", help="Into FOLDER/<Client_Year>/ (e.g. a synced OneDrive folder)")
+    send_folder.add_argument("folder")
+    send_folder.add_argument("return_ids", nargs="+")
+    send_karbon = send_sub.add_parser("karbon", help="Upload to each client's Karbon contact")
+    send_karbon.add_argument("return_ids", nargs="+")
+    send_sub.add_parser("karbon-setup", help="Save Karbon's API token and access key in the OS keychain")
+    send_sub.add_parser("karbon-forget", help="Remove the Karbon token and access key")
+
     # The firm's tax software
     software = sub.add_parser("software-export", help="Input sheet, source documents and Form 8949 sales for "
                                                       "Lacerte, ProConnect, UltraTax CS, CCH Axcess and Drake")
@@ -655,6 +666,30 @@ def main(argv=None):
         else:
             print(f"Supported years: {list_supported_years()}")
 
+    elif args.cmd == "send":
+        from . import destinations
+        store = TaxStore()
+        try:
+            if args.action == "karbon-setup":
+                import getpass
+                destinations.save_karbon_credentials(getpass.getpass("Karbon bearer token: "),
+                                                     getpass.getpass("Karbon access key: "))
+                print("Karbon connected (kept in the OS keychain).")
+            elif args.action == "karbon-forget":
+                destinations.forget_karbon()
+                print("Karbon disconnected.")
+            else:
+                results = destinations.send_to_karbon(store, args.return_ids) if args.action == "karbon" else \
+                    destinations.send_to_folder(store, args.return_ids, args.folder)
+                for r in results:
+                    print(f"  {r['client']}: {r['status']} {r.get('to') or r.get('reason', '')} "
+                          f"({len(r.get('files', []))} file(s))")
+        except (destinations.DestinationError, ValueError) as error:
+            print(f"Error: {error}")
+            sys.exit(1)
+        finally:
+            store.close()
+
     elif args.cmd == "software-export":
         from . import software_export as sx
         store = TaxStore()
@@ -719,7 +754,8 @@ def main(argv=None):
                     ids = args.source_ids or [s["id"] for s in drives.sources(store)]
                     for sid in ids:
                         r = drives.sync_source(store, sid)
-                        print(f"{r['source']}: {r['listed']} file(s), {r['new_or_changed']} new or changed, "
+                        held = f", {r['now_matched']} held earlier now matched" if r.get("now_matched") else ""
+                        print(f"{r['source']}: {r['listed']} file(s), {r['new_or_changed']} new or changed{held}, "
                               f"{r['matched']} sorted to clients, {r['unmatched']} not matched")
                         for x in r["results"]:
                             how = f" ({x['matched_by']})" if x.get("matched_by") else ""
