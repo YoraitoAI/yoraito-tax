@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import urllib.error
 import urllib.request
 from typing import Callable
 
@@ -25,6 +26,18 @@ def _is_local(base_url: str) -> bool:
 def _fetch_json(url: str, timeout: float = 2):
     with urllib.request.urlopen(url, timeout=timeout) as resp:
         return json.loads(resp.read())
+
+
+def _post_json(url: str, body: dict, headers: dict | None = None) -> dict:
+    """A JSON POST over plain HTTP, so models work without the openai or anthropic packages."""
+    request = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST",
+                                     headers={"Content-Type": "application/json", **(headers or {})})
+    try:
+        with urllib.request.urlopen(request, timeout=_timeout()) as resp:
+            return json.loads(resp.read())
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", "replace")[:300]
+        raise RuntimeError(f"{url} returned {error.code}: {detail}") from None
 
 
 def list_local_models(base_url: str) -> list[str]:
@@ -85,7 +98,7 @@ def get_llm_call() -> Callable[[str, str], str] | None:
     elif provider == "ollama":
         base_url = base_url or f"{OLLAMA_URL}/v1"
         model = model or (list_local_models(base_url) or ["llama3.2"])[0]
-        return _make_openai_call(api_key or "ollama", base_url, model)
+        return _make_ollama_call(base_url, model)
     elif provider == "openai":
         base_url = base_url or "https://api.openai.com/v1"
         model = model or ("gpt-4o-mini" if not _is_local(base_url) else (list_local_models(base_url) or ["gpt-4o-mini"])[0])
@@ -94,12 +107,29 @@ def get_llm_call() -> Callable[[str, str], str] | None:
         return None
 
 
+def _make_ollama_call(base_url: str, model: str):
+    """Ollama's own chat API, with thinking off (a small local model otherwise spends its time reasoning)."""
+    root = base_url.rstrip("/")
+    root = root[:-3] if root.endswith("/v1") else root
+
+    def llm_call(system_prompt: str, user_prompt: str) -> str:
+        reply = _post_json(f"{root}/api/chat", {
+            "model": model, "stream": False, "think": False, "options": {"temperature": 0.3, "num_predict": 2000},
+            "messages": [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}]})
+        return (reply.get("message") or {}).get("content", "")
+    return llm_call
+
+
 def _make_openai_call(api_key: str, base_url: str, model: str):
     def llm_call(system_prompt: str, user_prompt: str) -> str:
+        messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}]
         try:
             from openai import OpenAI
-        except ImportError:
-            raise ImportError("openai package required. Install with: pip install openai")
+        except ImportError:                  # plain HTTP to the OpenAI-compatible endpoint
+            reply = _post_json(f"{base_url.rstrip('/')}/chat/completions",
+                               {"model": model, "messages": messages, "temperature": 0.3, "max_tokens": 2000},
+                               {"Authorization": f"Bearer {api_key}"} if api_key else {})
+            return ((reply.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
         client = OpenAI(api_key=api_key, base_url=base_url, timeout=_timeout(), max_retries=0)
         response = client.chat.completions.create(
             model=model,
@@ -114,8 +144,12 @@ def _make_anthropic_call(api_key: str, model: str):
     def llm_call(system_prompt: str, user_prompt: str) -> str:
         try:
             from anthropic import Anthropic
-        except ImportError:
-            raise ImportError("anthropic package required. Install with: pip install anthropic")
+        except ImportError:                  # plain HTTP to the Messages API
+            reply = _post_json("https://api.anthropic.com/v1/messages",
+                               {"model": model, "max_tokens": 2000, "system": system_prompt,
+                                "messages": [{"role": "user", "content": user_prompt}]},
+                               {"x-api-key": api_key, "anthropic-version": "2023-06-01"})
+            return "".join(block.get("text", "") for block in reply.get("content", []) if block.get("type") == "text")
         client = Anthropic(api_key=api_key, timeout=_timeout(), max_retries=0)
         response = client.messages.create(
             model=model, max_tokens=2000, system=system_prompt,
@@ -128,12 +162,12 @@ def _make_anthropic_call(api_key: str, model: str):
 def check_llm_available() -> dict:
     result = {"openai": False, "anthropic": False, "ollama": False, "ollama_models": [], "configured": False}
     try:
-        import openai
+        import openai  # noqa: F401  (only checks that it is installed)
         result["openai"] = True
     except ImportError:
         pass
     try:
-        import anthropic
+        import anthropic  # noqa: F401  (only checks that it is installed)
         result["anthropic"] = True
     except ImportError:
         pass

@@ -91,3 +91,10 @@ def test_ask_on_every_surface(stored, capsys):
     cli.main(["ask", "r1", "refund?"])
     out = capsys.readouterr().out
     assert out.startswith("No model") and "Check: 1 income item(s) have no source document" in out
+
+
+def test_an_amount_owed_is_a_checked_number():
+    # refund_or_owed is -869.8 in the facts; "$869.80 owed" is that figure, not an invented one
+    facts = {"totals": {"refund_or_owed": -869.8}}
+    assert unchecked_numbers("They owe $869.80.", facts) == []
+    assert unchecked_numbers("They owe $869.81.", facts) == ["$869.81"]

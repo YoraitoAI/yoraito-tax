@@ -247,7 +247,8 @@ function ask() {
     const fd = new FormData(); fd.append("return_id", current.id); fd.append("question", $("question").value);
     $("answer").innerHTML = `<div class="answer">Asking…</div>`;
     const a = await (await api("/api/ask", {method: "POST", body: fd})).json();
-    $("answer").innerHTML = `<div class="answer">${esc(a.answer || a.error)}</div>` +
+    const text = esc(a.answer || a.error).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");   // the model's **bold**
+    $("answer").innerHTML = `<div class="answer">${text}</div>` +
       (a.unchecked_numbers.length ? `<div class="note">Not found in the return's figures: ${a.unchecked_numbers.map(esc).join(", ")}</div>` : "");
   };
 }

@@ -37,6 +37,8 @@ def return_facts(store, return_id: str) -> dict:
         "totals": {k: round(result.get(k) or 0, 2) for k in ("total_income", "agi", "taxable_income", "federal_tax",
                                                                "total_tax", "total_payments", "refund_or_owed")},
         "deduction": result.get("deduction_choice"),
+        "deduction_compared": {k: v for k, v in (result.get("deduction_compared") or {}).items()
+                               if k in ("standard", "itemized")} or None,
         "form_1040": {line: {"amount": e["amount"], "from": e["from"]} for line, e in form["lines"].items()},
         "schedules": sorted(form["schedules"]),
         "documents": [{"doc_id": d[0], "type": d[1], "review": d[2]} for d in docs],
@@ -92,6 +94,7 @@ def _numbers(text: str) -> set[str]:
         except ValueError:
             continue
         out.add(f"{value:.2f}")
+        out.add(f"{abs(value):.2f}")          # an amount owed is kept as a negative refund: -869.80 is "$869.80"
     return out
 
 

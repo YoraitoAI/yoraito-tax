@@ -171,8 +171,11 @@ def calculate_stored_return(store, return_id: str, state: str = "") -> dict:
     result = calculate_full_return(**inputs, use_standard=True)
     if inputs["mortgage_interest"] or inputs["salt"]:
         itemized = calculate_full_return(**inputs, use_standard=False, use_itemized=True)
+        compared = {"standard": result["standard_deduction"], "itemized": itemized["itemized_deduction"],
+                    "itemized_breakdown": itemized.get("itemized_breakdown")}
         if itemized["itemized_deduction"] > result["standard_deduction"]:
             result = itemized
+        result["deduction_compared"] = compared        # both, so a reader (or Yoraito AI) can see why
     rows = store.conn.execute(
         "SELECT d.id, d.type FROM documents d JOIN tax_returns r ON r.taxpayer_id = d.taxpayer_id "
         "AND r.tax_year_id = d.tax_year_id WHERE r.id = ? AND COALESCE(d.review_status, 'to_review') <> 'reviewed'",
