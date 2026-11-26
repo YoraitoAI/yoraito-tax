@@ -59,6 +59,38 @@ Every document is read the same way as a single upload and waits in the review q
 
 The dates of birth also decide the 65-or-older rules: the additional standard deduction and the Schedule 1-A deduction for seniors.
 
+### Connected folders: OneDrive and Google Drive
+
+Where clients' documents already land in a shared folder, connect it once and sync instead of uploading. Each sync reads the files that are new or changed since the last one (PDFs, and ZIPs of PDFs, in subfolders too). Each file is sorted to its client the same way as a bulk upload. A file already read is not read again until it changes. The **Connected folders** panel on the All clients page lists each folder, when it was last synced, and how many files were read; **Sync now** shows where each new file went.
+
+There are three ways to connect:
+
+| Kind | What it needs | What leaves the computer |
+|---|---|---|
+| **Folder on this computer** | Nothing. OneDrive and Google Drive for desktop keep a synced copy of the cloud folder on disk; the app lists the ones it finds. | Nothing |
+| **OneDrive (online)**, including SharePoint document libraries the person can open | The firm registers a desktop app in Microsoft Entra ID, then sets `YORAITO_TAX_ONEDRIVE_CLIENT_ID` (and `YORAITO_TAX_ONEDRIVE_TENANT`, `common` by default) | Downloads only; the app reads with `Files.Read` |
+| **Google Drive (online)**, My Drive or shared drives | The firm creates a Desktop OAuth client in Google Cloud, then sets `YORAITO_TAX_GOOGLE_CLIENT_ID` and `YORAITO_TAX_GOOGLE_CLIENT_SECRET` | Downloads only; the app reads with `drive.readonly` |
+
+**OneDrive app registration.**
+1. In Microsoft Entra ID, register a new application.
+2. Under Authentication, add the platform "Mobile and desktop applications" with the redirect URI `http://localhost`. Microsoft accepts any port on localhost.
+3. Under API permissions, add Microsoft Graph delegated `Files.Read`.
+
+No client secret is created or needed; the sign-in uses PKCE.
+
+**Google Drive app registration.**
+1. In Google Cloud, create an OAuth client of type "Desktop app".
+2. Enable the Google Drive API.
+3. Add the scope `https://www.googleapis.com/auth/drive.readonly`.
+
+A desktop client's "secret" is not treated as confidential by Google; PKCE protects the sign-in. `drive.readonly` is a restricted scope. An app used only by the firm's own Google Workspace users (an internal app) or listed test users needs no Google verification; an app offered to the public does.
+
+Signing in opens the provider's page in the browser and comes back to the app on this computer. Tokens are kept in the operating system's keychain, never in the database. **Sign out** forgets them.
+
+From the command line: `yoraito-tax drive signin onedrive`, `yoraito-tax drive add onedrive "Clients 2025"`, `yoraito-tax drive add folder "C:\Users\me\OneDrive - Firm\Clients 2025"`, and `yoraito-tax drive sync` (add `--every 15` to keep syncing every 15 minutes). AI clients can list and sync the connected folders (`tax_drive_sources`, `tax_drive_sync`), but cannot connect new ones.
+
+From the web app, a folder on this computer must be inside a OneDrive or Google Drive sync folder, the app's inbox, or a folder listed in `YORAITO_TAX_INGEST_DIRS`.
+
 ### The clients and their stages
 
 **All clients** lists every return with its stage:
@@ -101,7 +133,7 @@ yoraito-tax bulk export BATCH_ID --out-dir ./out   # add --force to include retu
 
 `yoraito-tax mcp` starts an MCP server, so Claude Desktop, Claude Code or another MCP client can work on returns with you. Add it to the client's MCP settings with the command `uv run yoraito-tax mcp` (run in this folder).
 
-The server has 29 tools: create taxpayers and returns, ingest and review documents, calculate, ask, explain, generate the forms and evidence pack, workpapers and leadsheet, bulk status and export, client list import and bulk upload, and a return's history. Each tool is marked read, ask or write, and every call is recorded in an audit log. Files an AI client asks for are written inside the app's exports folder (or a folder you allowed with `YORAITO_TAX_INGEST_DIRS`), never anywhere else. Folders it can ingest are limited the same way.
+The server has 31 tools: create taxpayers and returns, ingest and review documents, calculate, ask, explain, generate the forms and evidence pack, workpapers and leadsheet, bulk status and export, client list import and bulk upload, connected folders, and a return's history. Each tool is marked read, ask or write, and every call is recorded in an audit log. Files an AI client asks for are written inside the app's exports folder (or a folder you allowed with `YORAITO_TAX_INGEST_DIRS`), never anywhere else. Folders it can ingest are limited the same way.
 
 ## 6. Yoraito AI and models
 

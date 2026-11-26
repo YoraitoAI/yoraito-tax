@@ -142,6 +142,19 @@ class TaxStore:
         """)
         # The review step (returns.review_document): existing stores get the column with every document to review
         self.conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS review_status VARCHAR DEFAULT 'to_review'")
+        # OneDrive / Google Drive / synced folders the firm's documents come from, and what each sync has read
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS drive_sources (
+                id VARCHAR PRIMARY KEY, kind VARCHAR NOT NULL, location VARCHAR NOT NULL, name VARCHAR,
+                year INTEGER, created_at TIMESTAMP, last_sync TIMESTAMP
+            )
+        """)
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS drive_files (
+                source_id VARCHAR NOT NULL, remote_id VARCHAR NOT NULL, name VARCHAR, version VARCHAR,
+                status VARCHAR, synced_at TIMESTAMP
+            )
+        """)
         # Client details from a client list (bulk upload); the spouse's SSN is encrypted like the taxpayer's
         for column in ("spouse_first_name", "spouse_last_name", "spouse_ssn_encrypted", "date_of_birth",
                        "spouse_date_of_birth", "email"):
