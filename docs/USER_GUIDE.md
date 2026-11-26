@@ -48,6 +48,19 @@ The app opens in your browser at `http://127.0.0.1:17845`. The first time, it cr
 
 ## 3. Many clients: bulk mode
 
+### Bulk upload: the client list, then the season's documents
+
+For a firm with many clients, two uploads replace the one-at-a-time entry. Both are on the **All clients** page.
+
+1. **Import client list (Excel or CSV).** One row per client: first and last name, SSN, date of birth, filing status (Single, MFJ, MFS, HOH or QSS), the spouse's name, SSN and date of birth for a joint return, address, state, ZIP and email. **Download the client list template** gives the headings with an example row; other common headings ("Surname", "DOB", "Social Security Number", "Status") are recognised too, and extra columns are ignored. Each row creates the client and their return for the year. A client already on file (same SSN, or same name) keeps their details and only has blanks filled in. A row that can't be read is listed with its row number and the reason; the others still go in. The New return dialog links here too.
+2. **Bulk upload documents (PDFs or ZIP).** Select a season's documents for all clients at once, or a ZIP of them. Each document is sorted to its client by the SSN printed on it: the taxpayer's or, for a joint return, the spouse's. A copy that shows only the last four digits matches when the client's last name is on it as well. Failing that, the client's full name. The results list each file, the client it went to and how it was matched ("the spouse's SSN ending 3402 on the document"). A document that matches no one, or more than one client, is not guessed: it is listed with a menu to assign it by hand.
+
+Every document is read the same way as a single upload and waits in the review queue. SSNs are compared on this computer at upload and stored only encrypted.
+
+The dates of birth also decide the 65-or-older rules: the additional standard deduction and the Schedule 1-A deduction for seniors.
+
+### The clients and their stages
+
 **All clients** lists every return with its stage:
 
 | Stage | Meaning |
@@ -76,6 +89,9 @@ yoraito-tax calculate RETURN_ID                     # federal and state, with th
 yoraito-tax pdf RETURN_ID --out return.pdf          # the official IRS forms
 yoraito-tax evidence RETURN_ID
 yoraito-tax ask RETURN_ID "Why is the refund lower than last year?"
+yoraito-tax bulk template clients.xlsx            # an Excel client list to fill in
+yoraito-tax bulk import-clients clients.xlsx       # create the clients and their returns
+yoraito-tax bulk upload ./season-2025              # sort a folder (or PDFs, or ZIPs) to the clients
 yoraito-tax bulk clients --year 2025
 yoraito-tax bulk queue
 yoraito-tax bulk export BATCH_ID --out-dir ./out   # add --force to include returns that are not ready
@@ -85,7 +101,7 @@ yoraito-tax bulk export BATCH_ID --out-dir ./out   # add --force to include retu
 
 `yoraito-tax mcp` starts an MCP server, so Claude Desktop, Claude Code or another MCP client can work on returns with you. Add it to the client's MCP settings with the command `uv run yoraito-tax mcp` (run in this folder).
 
-The server has 27 tools: create taxpayers and returns, ingest and review documents, calculate, ask, explain, generate the forms and evidence pack, workpapers and leadsheet, bulk status and export, and a return's history. Each tool is marked read, ask or write, and every call is recorded in an audit log. Files an AI client asks for are written inside the app's exports folder (or a folder you allowed with `YORAITO_TAX_INGEST_DIRS`), never anywhere else. Folders it can ingest are limited the same way.
+The server has 29 tools: create taxpayers and returns, ingest and review documents, calculate, ask, explain, generate the forms and evidence pack, workpapers and leadsheet, bulk status and export, client list import and bulk upload, and a return's history. Each tool is marked read, ask or write, and every call is recorded in an audit log. Files an AI client asks for are written inside the app's exports folder (or a folder you allowed with `YORAITO_TAX_INGEST_DIRS`), never anywhere else. Folders it can ingest are limited the same way.
 
 ## 6. Yoraito AI and models
 

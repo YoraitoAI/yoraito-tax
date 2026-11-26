@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 
 from yoraito_tax.parser import parse_pdf
-from yoraito_tax.models import Document, IncomeItem
 from yoraito_tax.storage import TaxStore
 
 
-def ingest_batch(file_paths: list[str], taxpayer_id: str, year: int) -> list[dict]:
+def ingest_batch(file_paths: list[str], taxpayer_id: str, year: int, names: list[str] | None = None) -> list[dict]:
     """Ingest multiple documents at once.
 
     Returns list of results with doc_id, type, extracted data, and any errors.
@@ -31,9 +28,11 @@ def ingest_batch(file_paths: list[str], taxpayer_id: str, year: int) -> list[dic
                            [year_id, year, "draft", datetime.now().isoformat()])
 
     from .returns import ingest_document
-    for fp in file_paths:
+    for index, fp in enumerate(file_paths):
         try:
-            done = ingest_document(store, fp, taxpayer_id, year, parse=lambda path, names=None: parse_pdf(path))
+            source = names[index] if names and index < len(names) else None      # the uploaded file's own name
+            done = ingest_document(store, fp, taxpayer_id, year, parse=lambda path, names=None: parse_pdf(path),
+                                   source_name=source)
             results.append({"file": fp, "doc_id": done["doc_id"], "type": done["type"], "extracted": done["values"],
                              "proposed": done["proposed"], "income_created": bool(done["items"]), "error": None})
         except Exception as e:

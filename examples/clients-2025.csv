@@ -1,0 +1,4 @@
+First name,Last name,SSN,Date of birth,Filing status,Spouse first name,Spouse last name,Spouse SSN,Spouse date of birth,Address,City,State,ZIP,Email,Tax year
+Jordan,Rivera,000-12-3401,1986-03-14,MFJ,Casey,Rivera,000-12-3402,1988-09-22,48 Oak Ridge Dr,Springfield,IL,62704,jordan.rivera@example.com,2025
+Sam,Okafor,000-12-3403,1995-07-08,Single,,,,,77 Lakeshore Ave,Oakland,CA,94610,sam.okafor@example.com,2025
+Margaret,Chen,000-12-3404,1963-04-02,Single,,,,,12 Gulf Breeze Ln,Sarasota,FL,34236,m.chen@example.com,2025

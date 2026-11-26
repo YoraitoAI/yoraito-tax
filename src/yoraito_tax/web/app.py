@@ -132,6 +132,95 @@ def bulk_queue(year: int | None = None):
         store.close()
 
 
+@app.get("/api/bulk/template")
+def bulk_template():
+    """An Excel client list to fill in (headings, an example row, and notes)."""
+    from fastapi.responses import Response
+    from yoraito_tax.bulk_upload import client_list_template
+    return Response(content=client_list_template(),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="yoraito-tax client list.xlsx"'})
+
+
+@app.post("/api/bulk/clients/import")
+def bulk_import_clients(file: UploadFile = File(...), year: int = Form(2025)):
+    """A client list (Excel or CSV): each row's client created, or its blank details filled in, with a return for the
+    year. Rows that cannot be read are listed with the reason; the others still go in."""
+    from yoraito_tax.bulk_upload import import_clients, read_client_list
+    from yoraito_tax.safety import max_upload_bytes
+    data = file.file.read(max_upload_bytes() + 1)
+    if len(data) > max_upload_bytes():
+        raise HTTPException(status_code=413, detail="The client list is larger than the upload limit.")
+    try:
+        sheet = read_client_list(data, file.filename or "")
+    except ValueError as error:
+        raise HTTPException(status_code=415, detail=str(error)) from None
+    except Exception:
+        raise HTTPException(status_code=415, detail="The file could not be read as a spreadsheet.") from None
+    store = TaxStore()
+    try:
+        imported = import_clients(store, sheet["clients"], year)
+    finally:
+        store.close()
+    return JSONResponse(content={"imported": imported, "errors": sheet["errors"], "columns": sheet["columns"],
+                                 "ignored": sheet["ignored"]})
+
+
+@app.post("/api/bulk/upload")
+def bulk_upload(files: list[UploadFile] = File(...), year: int = Form(2025)):
+    """A season's documents at once (PDFs, or ZIPs of PDFs), each sorted to its client by the SSN or name on it and
+    read; the ones that match no client are listed to assign."""
+    import io
+    from yoraito_tax.bulk_upload import expand_zip, upload_documents
+    from yoraito_tax.safety import UploadRefused, max_upload_bytes, save_upload
+    saved = []
+    try:
+        for f in files:
+            if (f.filename or "").lower().endswith(".zip"):
+                data = f.file.read(max_upload_bytes() * 20 + 1)
+                if len(data) > max_upload_bytes() * 20:
+                    raise UploadRefused(f"{f.filename} is larger than the ZIP limit.", 413)
+                for content, name in expand_zip(data):
+                    saved.append((str(save_upload(io.BytesIO(content), name)), name))
+            else:
+                saved.append((str(save_upload(f.file, f.filename)), Path(f.filename or "").name))
+    except UploadRefused as refused:
+        raise HTTPException(status_code=refused.status, detail=str(refused)) from None
+    store = TaxStore()
+    try:
+        done = upload_documents(store, saved, year)
+    finally:
+        store.close()
+    return JSONResponse(content=done)
+
+
+@app.post("/api/bulk/assign")
+def bulk_assign(payload: dict = Body(default={})):
+    """{"token", "taxpayer_id", "year", "file"}: an unmatched upload given to a client."""
+    from yoraito_tax.bulk_upload import assign_document
+    store = TaxStore()
+    try:
+        done = assign_document(store, str(payload.get("token", "")), str(payload.get("taxpayer_id", "")),
+                               int(payload.get("year") or 2025), str(payload.get("file", "")))
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    finally:
+        store.close()
+    return JSONResponse(content=done)
+
+
+@app.get("/api/taxpayers")
+def list_taxpayers():
+    """Every client's id and name (for assigning a document)."""
+    store = TaxStore()
+    try:
+        rows = store.conn.execute("SELECT id, first_name, last_name FROM taxpayers ORDER BY last_name, first_name"
+                                  ).fetchall()
+    finally:
+        store.close()
+    return JSONResponse(content=[{"id": r[0], "name": f"{r[1]} {r[2]}".strip()} for r in rows])
+
+
 @app.post("/api/bulk/export")
 def bulk_export_endpoint(payload: dict = Body(default={})):
     """{"return_ids": [...] (default: every ready return), "include_evidence": true}: a ZIP of the IRS forms,
@@ -236,14 +325,15 @@ def review_document_endpoint(doc_id: str, payload: dict = Body(default={})):
 @app.post("/api/ingest/batch")
 def ingest_batch_endpoint(files: list[UploadFile] = File(...), taxpayer_id: str = Form(...), year: int = Form(...)):
     from yoraito_tax.safety import UploadRefused, save_upload
-    paths = []
+    paths, names = [], []
     for f in files:
         try:
             paths.append(str(save_upload(f.file, f.filename)))
+            names.append(Path(f.filename or "").name)
         except UploadRefused as refused:
             raise HTTPException(status_code=refused.status, detail=f"{f.filename}: {refused}") from None
     from yoraito_tax.batch_ingest import ingest_batch
-    results = ingest_batch(paths, taxpayer_id, year)
+    results = ingest_batch(paths, taxpayer_id, year, names)
     return JSONResponse(content={"results": results, "count": len(results)})
 
 

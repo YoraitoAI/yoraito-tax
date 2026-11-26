@@ -1,6 +1,6 @@
 # Sample documents
 
-Fifteen tax documents for three fictional clients, covering every document type the app reads. All but one are the official IRS 2025 forms (Copy B, the recipient's copy), filled in the way an employer, bank, broker or agency fills them. The SSA does not publish a fillable SSA-1099, so that statement is drawn with the form's boxes and wording. Every name, address and number is made up. The SSNs start with 000 and the EINs with 00; neither prefix is ever issued.
+Fifteen tax documents for three fictional clients (and one for a person not on the client list), covering every document type the app reads. All but one are the official IRS 2025 forms (Copy B, the recipient's copy), filled in the way an employer, bank, broker or agency fills them. The SSA does not publish a fillable SSA-1099, so that statement is drawn with the form's boxes and wording. Every name, address and number is made up. The SSNs start with 000 and the EINs with 00; neither prefix is ever issued.
 
 Use them to try the app, to demo it, or to check a change end to end. `tests/test_examples.py` runs all three clients through the web app and checks every figure below.
 
@@ -82,6 +82,21 @@ The app flags the amount owed (estimated payments, Form 2210) and asks for the s
 | 37 Amount owed | 5,519 |
 
 Florida has no income tax. The app asks for what no document holds: the rental property's address and days rented (Schedule E line 1), the partnership's EIN in Schedule E Part II, and whether the broker reported the basis (1099-B box 12).
+
+## Bulk upload: the client list and the whole season at once
+
+`clients-2025.xlsx` (and the same as `clients-2025.csv`) is the three clients as a firm would keep them in Excel: name, SSN, date of birth, filing status, the spouse for the Riveras, address and state. On the **All clients** page, **Import client list** creates the three clients and their 2025 returns. **Bulk upload documents** with every file in `documents/` (or a ZIP of them) then sorts each document to its client by the SSN printed on it. Casey's W-2 and 1099-G go to the Riveras' joint return by the spouse's SSN.
+
+`documents/lee-1099-int.pdf` is for Daniel Lee, who is not on the list. It is held back as "not matched" rather than guessed, and can be assigned by hand. `tests/test_bulk_upload.py` checks all of this, and that the bulk-uploaded returns come out as above.
+
+From the command line:
+
+```
+yoraito-tax bulk import-clients examples/clients-2025.xlsx
+yoraito-tax bulk upload examples/documents
+```
+
+`make_client_list.py` writes the two client list files again.
 
 ## Try them
 

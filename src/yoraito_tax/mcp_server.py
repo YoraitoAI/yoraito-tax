@@ -362,6 +362,38 @@ def tax_bulk_status(year: int = 0) -> str:
 
 
 @tool(WRITE)
+def tax_bulk_import_clients(path: str, year: int = 2025) -> str:
+    """Create clients and their returns from a client list (Excel .xlsx or CSV) in an authorised folder: first and
+    last name, SSN, date of birth, filing status, spouse, address, state. Existing clients get their blanks filled."""
+    from yoraito_tax.bulk_upload import import_clients, read_client_list
+    from yoraito_tax.safety import authorised_folder
+    file = Path(path)
+    authorised_folder(str(file.parent))
+    sheet = read_client_list(file.read_bytes(), file.name)
+    store = TaxStore()
+    try:
+        imported = import_clients(store, sheet["clients"], year)
+    finally:
+        store.close()
+    return json.dumps({"imported": imported, "errors": sheet["errors"]}, indent=2, default=str)
+
+
+@tool(WRITE)
+def tax_bulk_upload(directory: str, year: int = 2025) -> str:
+    """Sort every PDF in an authorised folder to its client (by the SSN or name on it) and read it. Files that match
+    no client are listed, not guessed."""
+    from yoraito_tax.bulk_upload import upload_documents
+    from yoraito_tax.safety import authorised_folder
+    folder = authorised_folder(directory)
+    store = TaxStore()
+    try:
+        done = upload_documents(store, [(str(f), f.name) for f in sorted(folder.glob("*.pdf"))], year)
+    finally:
+        store.close()
+    return json.dumps(done, indent=2, default=str)
+
+
+@tool(WRITE)
 def tax_bulk_export(return_ids: list[str] | None = None, include_evidence: bool = True) -> str:
     """Export the IRS forms (and evidence packs) of ready returns (default: all of them) into a new folder under the
     app's exports folder, with summary.csv. Returns that are not ready are listed as skipped."""

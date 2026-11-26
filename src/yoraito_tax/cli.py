@@ -94,6 +94,16 @@ def main(argv=None):
     bulk_create.add_argument("--taxpayer-ids", nargs="+", required=True, help="Taxpayer IDs (one per file)")
     bulk_create.add_argument("--year", type=int, required=True, help="Tax year")
 
+    bulk_template = bulk_sub.add_parser("template", help="Write an Excel client list to fill in")
+    bulk_template.add_argument("out", nargs="?", default="yoraito-tax client list.xlsx")
+    bulk_import = bulk_sub.add_parser("import-clients", help="Create clients and their returns from a client list "
+                                                             "(Excel or CSV)")
+    bulk_import.add_argument("file")
+    bulk_import.add_argument("--year", type=int, default=2025)
+    bulk_upload = bulk_sub.add_parser("upload", help="Sort a season's documents (PDFs, folders or ZIPs) to their "
+                                                     "clients by the SSN or name on each, and read them")
+    bulk_upload.add_argument("paths", nargs="+")
+    bulk_upload.add_argument("--year", type=int, default=2025)
     bulk_clients = bulk_sub.add_parser("clients", help="Every client's return and its stage")
     bulk_clients.add_argument("--year", type=int, default=None)
     bulk_queue = bulk_sub.add_parser("queue", help="Documents still to review, across clients")
@@ -396,7 +406,9 @@ def main(argv=None):
             returns = store.conn.execute("SELECT id FROM tax_returns WHERE taxpayer_id = ? AND tax_year_id = ?",
                                          [tp_id, year_id]).fetchone()
             if not returns:
-                ret = TaxReturn(id=str(uuid.uuid4())[:8], taxpayer_id=tp_id, tax_year_id=year_id, filing_status="single")
+                status_row = store.conn.execute("SELECT filing_status FROM taxpayers WHERE id = ?", [tp_id]).fetchone()
+                ret = TaxReturn(id=str(uuid.uuid4())[:8], taxpayer_id=tp_id, tax_year_id=year_id,
+                                filing_status=status_row[0] if status_row else "single")   # was always single
                 store.save_return(ret)
                 return_id = ret.id
             else:
@@ -447,6 +459,48 @@ def main(argv=None):
         for s in result["skipped"]:
             print(f"  skipped {s.get('name', s['return_id'])}: {s['reason']}")
         print(f"Exported {len(result['exported'])} return(s) to {result['out_dir']} (summary.csv lists them).")
+
+    elif args.cmd == "bulk" and args.action == "template":
+        from .bulk_upload import client_list_template
+        Path(args.out).write_bytes(client_list_template())
+        print(f"Wrote {args.out}: fill in one row per client, then: yoraito-tax bulk import-clients \"{args.out}\"")
+
+    elif args.cmd == "bulk" and args.action == "import-clients":
+        from .bulk_upload import import_clients, read_client_list
+        sheet = read_client_list(Path(args.file).read_bytes(), args.file)
+        store = TaxStore()
+        imported = import_clients(store, sheet["clients"], args.year)
+        store.close()
+        for i in imported:
+            print(f"  row {i['row']}: {i['name']} ({i['filing_status']}, {i['state'] or 'no state'}) -> {i['status']}, "
+                  f"return {i['return_id']} for {i['year']}")
+        for e in sheet["errors"]:
+            print(f"  row {e['row']}: not read: {e['error']}")
+        print(f"{len(imported)} client(s) imported, {len(sheet['errors'])} row(s) not read.")
+
+    elif args.cmd == "bulk" and args.action == "upload":
+        import zipfile as _zipfile
+        from .bulk_upload import expand_zip, upload_documents
+        from .safety import save_upload
+        import io as _io
+        files = []
+        for raw in args.paths:
+            p = Path(raw)
+            if p.is_dir():
+                files += [(str(f), f.name) for f in sorted(p.glob("*.pdf"))]
+            elif p.suffix.lower() == ".zip" and _zipfile.is_zipfile(p):
+                files += [(str(save_upload(_io.BytesIO(c), n)), n) for c, n in expand_zip(p.read_bytes())]
+            elif p.suffix.lower() == ".pdf":
+                files.append((str(p), p.name))
+        store = TaxStore()
+        done = upload_documents(store, files, args.year)
+        store.close()
+        for r in done["results"]:
+            if r["status"] == "matched":
+                print(f"  {r['file']} -> {r['client']} ({r['type']}; {r['matched_by']})")
+            else:
+                print(f"  {r['file']} -> not matched: {r.get('reason') or r.get('error')}")
+        print(f"{done['matched']} sorted to clients, {done['unmatched']} not matched (batch {done['batch_id']}).")
 
     elif args.cmd == "bulk" and args.action == "clients":
         from .bulk import client_list

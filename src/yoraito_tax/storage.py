@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
-from typing import Any
 
 import duckdb
 
@@ -144,6 +142,10 @@ class TaxStore:
         """)
         # The review step (returns.review_document): existing stores get the column with every document to review
         self.conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS review_status VARCHAR DEFAULT 'to_review'")
+        # Client details from a client list (bulk upload); the spouse's SSN is encrypted like the taxpayer's
+        for column in ("spouse_first_name", "spouse_last_name", "spouse_ssn_encrypted", "date_of_birth",
+                       "spouse_date_of_birth", "email"):
+            self.conn.execute(f"ALTER TABLE taxpayers ADD COLUMN IF NOT EXISTS {column} VARCHAR")
         # Answers to the return's questions (digital assets, foreign accounts, ...), for the IRS forms
         self.conn.execute("""
             CREATE TABLE IF NOT EXISTS return_answers (
@@ -236,6 +238,41 @@ class TaxStore:
               taxpayer.address, taxpayer.city, taxpayer.state, taxpayer.zip_code, taxpayer.filing_status.value if hasattr(taxpayer.filing_status, 'value') else taxpayer.filing_status, taxpayer.created_at or None,
               protect_ssn(taxpayer.ssn_encrypted), taxpayer.first_name, taxpayer.last_name, taxpayer.address,
               taxpayer.city, taxpayer.state, taxpayer.zip_code, taxpayer.filing_status.value if hasattr(taxpayer.filing_status, 'value') else taxpayer.filing_status])
+
+    def set_taxpayer_details(self, taxpayer_id: str, details: dict):
+        """Spouse, dates of birth and email from a client list; blank values leave what is stored."""
+        from .secure import protect_ssn
+        columns = {"spouse_first_name": "spouse_first_name", "spouse_last_name": "spouse_last_name",
+                   "spouse_ssn": "spouse_ssn_encrypted", "date_of_birth": "date_of_birth",
+                   "spouse_date_of_birth": "spouse_date_of_birth", "email": "email"}
+        for key, column in columns.items():
+            value = details.get(key)
+            if value:
+                self.conn.execute(f"UPDATE taxpayers SET {column} = ? WHERE id = ?",
+                                  [protect_ssn(value) if key == "spouse_ssn" else value, taxpayer_id])
+
+    def fill_taxpayer_blanks(self, taxpayer_id: str, values: dict) -> bool:
+        """Fill the taxpayer's empty SSN, address, city, state or ZIP; never overwrite. True if anything was filled."""
+        from .secure import protect_ssn
+        columns = {"ssn": "ssn_encrypted", "address": "address", "city": "city", "state": "state", "zip": "zip"}
+        filled = False
+        for key, column in columns.items():
+            value = values.get(key)
+            if not value:
+                continue
+            current = self.conn.execute(f"SELECT {column} FROM taxpayers WHERE id = ?", [taxpayer_id]).fetchone()
+            if current and not current[0]:
+                self.conn.execute(f"UPDATE taxpayers SET {column} = ? WHERE id = ?",
+                                  [protect_ssn(value) if key == "ssn" else value, taxpayer_id])
+                filled = True
+        return filled
+
+    def get_taxpayer_details(self, taxpayer_id: str) -> dict:
+        row = self.conn.execute("SELECT spouse_first_name, spouse_last_name, spouse_ssn_encrypted, date_of_birth, "
+                                "spouse_date_of_birth, email FROM taxpayers WHERE id = ?", [taxpayer_id]).fetchone()
+        keys = ("spouse_first_name", "spouse_last_name", "spouse_ssn_encrypted", "date_of_birth",
+                "spouse_date_of_birth", "email")
+        return dict(zip(keys, row)) if row else {}
 
     def save_return(self, tax_return):
         self.conn.execute("""

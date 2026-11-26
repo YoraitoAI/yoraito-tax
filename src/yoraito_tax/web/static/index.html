@@ -28,6 +28,7 @@
   .chip.ok { background: #e6f3ea; color: var(--good); }
   main { padding: 22px 28px; max-width: 1060px; min-width: 0; }
   .panel { overflow-x: auto; }
+  .panel.bulk { margin-bottom: 14px; } #bulk-result h4 { margin: 12px 0 4px; } #bulk-result table { margin-top: 6px; }
   .empty { color: var(--muted); margin-top: 60px; text-align: center; }
   .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 16px; }
   .head h2 { font-size: 21px; }
@@ -97,6 +98,7 @@
     </select>
     <label for="nr-state">State of residence</label>
     <select id="nr-state"><option value="">None (no state return)</option><option value="AL">AL</option><option value="AK">AK</option><option value="AZ">AZ</option><option value="AR">AR</option><option value="CA">CA</option><option value="CO">CO</option><option value="CT">CT</option><option value="DE">DE</option><option value="DC">DC</option><option value="FL">FL</option><option value="GA">GA</option><option value="HI">HI</option><option value="ID">ID</option><option value="IL">IL</option><option value="IN">IN</option><option value="IA">IA</option><option value="KS">KS</option><option value="KY">KY</option><option value="LA">LA</option><option value="ME">ME</option><option value="MD">MD</option><option value="MA">MA</option><option value="MI">MI</option><option value="MN">MN</option><option value="MS">MS</option><option value="MO">MO</option><option value="MT">MT</option><option value="NE">NE</option><option value="NV">NV</option><option value="NH">NH</option><option value="NJ">NJ</option><option value="NM">NM</option><option value="NY">NY</option><option value="NC">NC</option><option value="ND">ND</option><option value="OH">OH</option><option value="OK">OK</option><option value="OR">OR</option><option value="PA">PA</option><option value="RI">RI</option><option value="SC">SC</option><option value="SD">SD</option><option value="TN">TN</option><option value="TX">TX</option><option value="UT">UT</option><option value="VT">VT</option><option value="VA">VA</option><option value="WA">WA</option><option value="WV">WV</option><option value="WI">WI</option><option value="WY">WY</option></select>
+    <p class="src" style="margin-top:10px">Many clients? <a href="#" id="nr-import">Import a client list</a> (Excel or CSV) instead.</p>
     <label for="nr-year">Tax year</label><input id="nr-year" type="number" value="2025">
     <div class="row-end"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button>
       <button class="btn" value="ok">Create</button></div>
@@ -271,6 +273,44 @@ function exportTab() {
   $("pack").onclick = () => download("/api/export-evidence", `evidence-${current.id}.zip`).catch(e => toast(e.message));
 }
 
+// Bulk upload: a client list fills in each client (and their return), then documents are sorted to clients
+function bulkPanel(html) { const p = $("bulk-result"); if (p) { p.innerHTML = html; p.scrollIntoView({block: "nearest"}); } }
+
+async function importClients(file) {
+  const fd = new FormData(); fd.append("file", file); fd.append("year", "2025");
+  const r = await (await api("/api/bulk/clients/import", {method: "POST", body: fd})).json();
+  await loadReturns(); await allClients();
+  bulkPanel(`<h4>Client list: ${esc(file.name)}</h4>
+    <p class="src">${r.imported.filter(i => i.status === "created").length} created, ${r.imported.filter(i => i.status !== "created").length} already here${r.errors.length ? `, ${r.errors.length} row(s) not read` : ""}. Columns used: ${Object.keys(r.columns).map(esc).join(", ")}${r.ignored.length ? `; ignored: ${r.ignored.map(esc).join(", ")}` : ""}.</p>
+    <table><thead><tr><th>Row</th><th>Client</th><th>Filing status</th><th>State</th><th>Result</th></tr></thead><tbody>
+    ${r.imported.map(i => `<tr><td>${i.row}</td><td>${esc(i.name)}</td><td>${esc(i.filing_status.replaceAll("_", " "))}</td><td>${esc(i.state)}</td>
+      <td><span class="chip ok">${i.status === "created" ? "created, with a " + i.year + " return" : i.status}</span></td></tr>`).join("")}
+    ${r.errors.map(e => `<tr><td>${e.row}</td><td colspan="3" class="src">${esc(e.error)}</td><td><span class="chip warn">not read</span></td></tr>`).join("")}
+    </tbody></table>`);
+}
+
+async function uploadMany(files) {
+  const fd = new FormData(); for (const f of files) fd.append("files", f); fd.append("year", "2025");
+  bulkPanel(`<h4>Reading ${files.length} file(s)…</h4>`);
+  const r = await (await api("/api/bulk/upload", {method: "POST", body: fd})).json();
+  const people = await (await api("/api/taxpayers")).json();
+  await loadReturns(); await allClients();
+  bulkPanel(`<h4>Bulk upload: ${r.results.length} document(s)</h4>
+    <p class="src">${r.matched} sorted to their clients${r.unmatched ? `, ${r.unmatched} to assign` : ""}. Each was read and waits for review.</p>
+    <table><thead><tr><th>File</th><th>Client</th><th>How it was matched</th><th>Type</th></tr></thead><tbody>
+    ${r.results.map(x => x.status === "matched"
+      ? `<tr><td>${esc(x.file)}</td><td>${esc(x.client)}</td><td class="src">${esc(x.matched_by)}</td><td>${esc(x.type.toUpperCase().replace("_", "-"))}</td></tr>`
+      : `<tr><td>${esc(x.file)}</td><td><select data-token="${esc(x.token || "")}" data-file="${esc(x.file)}" aria-label="Client for ${esc(x.file)}"><option value="">Assign to…</option>${people.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></td>
+         <td class="src">${esc(x.reason || x.error || "")}</td><td><span class="chip warn">${x.status === "error" ? "not read" : "not matched"}</span></td></tr>`).join("")}
+    </tbody></table>`);
+  document.querySelectorAll("[data-token]").forEach(s => s.onchange = async () => {
+    if (!s.value) return;
+    const done = await (await api("/api/bulk/assign", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({token: s.dataset.token, taxpayer_id: s.value, year: 2025, file: s.dataset.file})})).json();
+    toast(`${done.file}: given to ${done.client}`); await loadReturns(); await allClients();
+  });
+}
+
 const STAGES = {needs_documents: ["needs documents", "warn"], to_review: ["to review", "warn"],
                 questions: ["questions open", "warn"], ready: ["ready", "ok"], exported: ["exported", "ok"],
                 error: ["error", "warn"]};
@@ -284,6 +324,11 @@ async function allClients() {
   $("main").innerHTML = `
     <div class="head"><div><h2>All clients</h2><div class="meta">${clients.length} return${clients.length === 1 ? "" : "s"} · ${queue.length} document${queue.length === 1 ? "" : "s"} to review</div></div>
       <button class="btn" id="export-selected">Export selected</button></div>
+    <div class="panel bulk"><div class="row-end" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">
+      <label class="btn ghost" for="client-list">Import client list (Excel or CSV)</label><input type="file" id="client-list" accept=".xlsx,.csv" hidden>
+      <label class="btn ghost" for="bulk-files">Bulk upload documents (PDFs or ZIP)</label><input type="file" id="bulk-files" accept=".pdf,.zip" multiple hidden>
+      <a class="src" href="/api/bulk/template" style="align-self:center">Download the client list template</a></div>
+      <div id="bulk-result"></div></div>
     <div class="panel"><table><thead><tr><th><input type="checkbox" id="pick-all" aria-label="Select every ready return"></th>
       <th>Client</th><th>Year</th><th>Stage</th><th class="num">Refund / owed</th></tr></thead><tbody>
       ${clients.map(c => `<tr><td><input type="checkbox" data-pick="${c.return_id}" ${c.stage === "ready" || c.stage === "exported" ? "" : "disabled"} aria-label="Export ${esc(c.name)}"></td>
@@ -300,6 +345,8 @@ async function allClients() {
   document.querySelectorAll("[data-queue]").forEach(tr => tr.onclick = () => {
     const [rid, doc] = tr.dataset.queue.split("|"); tab = "documents"; openDoc = doc; openReturn(rid);
   });
+  $("client-list").onchange = e => e.target.files[0] && importClients(e.target.files[0]).catch(err => toast(err.message));
+  $("bulk-files").onchange = e => e.target.files.length && uploadMany([...e.target.files]).catch(err => toast(err.message));
   $("pick-all").onchange = e => document.querySelectorAll("[data-pick]:not(:disabled)").forEach(c => c.checked = e.target.checked);
   $("export-selected").onclick = async () => {
     const ids = [...document.querySelectorAll("[data-pick]:checked")].map(c => c.dataset.pick);
@@ -314,6 +361,7 @@ async function allClients() {
 
 $("all-clients").onclick = () => allClients().catch(e => toast(e.message));
 $("new-return").onclick = () => $("new-dialog").showModal();
+$("nr-import").onclick = e => { e.preventDefault(); $("new-dialog").close(); allClients().then(() => $("client-list").click()).catch(err => toast(err.message)); };
 $("new-form").onsubmit = async e => {
   if (e.submitter && e.submitter.value === "cancel") return;
   const tp = new FormData();

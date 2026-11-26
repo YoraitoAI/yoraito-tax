@@ -112,6 +112,13 @@ SAMPLES = [
         "Street address (including apt. no.)": "77 Lakeshore Ave",
         "City or town, state or province, country, and ZIP": "Oakland, CA 94610",
         "1 Payments received for": "3,200.00"}),
+    # For someone not on the sample client list: a bulk upload holds it back instead of guessing
+    ("lee-1099-int.pdf", "1099_int", {
+        "PAYER'S name, street address": "Harbor Savings Bank\nPO Box 210\nSeattle, WA 98101",
+        "PAYER'S TIN": "00-1357913", "RECIPIENT'S TIN": "000-12-3405", "RECIPIENT'S name": "Daniel Lee",
+        "Street address (including apt. no.)": "9 Pine St",
+        "City or town, state or province, country, and ZIP": "Seattle, WA 98104",
+        "1 Interest income": "95.00", "For calendar year": "2025"}),
     ("chen-1099-r.pdf", "1099_r", {
         "PAYER'S name, street address": "Keystone Teachers Pension Fund\n100 Market St\nHarrisburg, PA 17101",
         "PAYER'S TIN": "00-2233445", "RECIPIENT'S TIN": "000-12-3404", "RECIPIENT'S name": "Margaret Chen",

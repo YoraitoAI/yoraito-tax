@@ -164,7 +164,22 @@ def return_inputs(store, return_id: str, state: str = "") -> dict:
         "student_loan_interest": by_type.get("student_loan_interest", 0.0),
         "aotc_expenses": [round(v, 2) for v in tuition.values() if v > 0],
         "num_qualifying_children": children, "num_dependents": others,
+        **_ages(store, taxpayer_id, year, filing_status),
     }
+
+
+def _ages(store, taxpayer_id: str, year: int, filing_status: str) -> dict:
+    """65 or older (born before January 2 of year - 64) from the dates of birth on file, for the standard deduction
+    and Schedule 1-A; nothing when no date of birth is stored."""
+    from .bulk_upload import age_65_or_older
+    details = store.get_taxpayer_details(taxpayer_id)
+    out = {}
+    if details.get("date_of_birth") and age_65_or_older(details["date_of_birth"], year):
+        out["age_65_plus"] = True
+    if filing_status == "married_filing_jointly" and details.get("spouse_date_of_birth") and \
+            age_65_or_older(details["spouse_date_of_birth"], year):
+        out["spouse_65_plus"] = True
+    return out
 
 
 def stored_form_1040(store, return_id: str, result: dict | None = None, state: str = "") -> tuple[dict, dict]:
