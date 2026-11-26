@@ -155,6 +155,12 @@ def main(argv=None):
     td.add_argument("--validate", type=int, help="Validate tax data for a year")
     td.add_argument("--instructions", action="store_true", help="Show update instructions")
 
+    # The firm's tax software
+    software = sub.add_parser("software-export", help="Input sheet, source documents and Form 8949 sales for "
+                                                      "Lacerte, ProConnect, UltraTax CS, CCH Axcess and Drake")
+    software.add_argument("return_ids", nargs="+")
+    software.add_argument("--out", default="for-tax-software")
+
     # Last year's return
     prior = sub.add_parser("prior-year", help="Start this year's returns from last year's (Form 1040 PDFs)")
     prior_sub = prior.add_subparsers(dest="action")
@@ -648,6 +654,20 @@ def main(argv=None):
             print(get_update_instructions())
         else:
             print(f"Supported years: {list_supported_years()}")
+
+    elif args.cmd == "software-export":
+        from . import software_export as sx
+        store = TaxStore()
+        try:
+            for rid in args.return_ids:
+                folder = Path(args.out) / sx.file_stem(sx._client(store, rid))
+                for path in sx.write_files(store, rid, str(folder)):
+                    print(f"  {path}")
+        except ValueError as error:
+            print(f"Error: {error}")
+            sys.exit(1)
+        finally:
+            store.close()
 
     elif args.cmd == "prior-year":
         from .prior_year import PriorYearError, checklist, import_prior_year

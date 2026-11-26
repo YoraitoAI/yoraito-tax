@@ -128,6 +128,22 @@ From the web app, a folder on this computer must be inside a OneDrive or Google 
 
 Below the list is the review queue: every document still to review, across all clients, oldest first. Tick the ready returns and choose **Export selected** to download one ZIP with each return's IRS forms and evidence pack, and `summary.csv` listing them. A return that changes after export goes back to "ready".
 
+### Data for your tax software
+
+A firm that files from Lacerte, ProConnect Tax, UltraTax CS, CCH Axcess Tax or Drake Tax can take each reviewed return into it. None of these products documents a file import for W-2 or 1099 box values. They read source documents from PDFs (Lacerte Tax Import, ProConnect's Intuit Link and SmartReturn, SurePrep 1040SCAN for UltraTax and CCH Axcess, CCH Axcess Scan, Drake's GruntWorx) or have them keyed in. Their documented file imports are Form 8949 transactions. So the app writes, per return:
+
+| File | What it is | Where it goes |
+|---|---|---|
+| **Input sheet (Excel)** | Every document's box values with its payer and file; one sheet per form, headed with the screen it is entered on in Lacerte, ProConnect Tax, Drake Tax and UltraTax CS; the Form 1040 lines and state tax to tie out to after entry; documents still expected; unreviewed documents named | Kept beside the software while entering, or a sheet's rows imported into a CCH Axcess worksheet grid |
+| **Source documents (PDF)** | The client's documents in form order, one bookmark each ("1099-INT: First Midwest Credit Union (rivera-1099-int.pdf)") | The software's PDF import (see above) |
+| **Form 8949 sales (Excel and CSV)** | One row per 1099-B sale: description, dates, proceeds, basis, gain, term, box | Lacerte Schedule D Import, ProConnect spreadsheet import, an UltraTax CS statement import; each maps the columns on import |
+
+Screen references are only those found in each vendor's own help pages, which the input sheet lists. Where none was found the cell says so; nothing is guessed. No Drake 8949 file is written: Drake's import is positional, in the column order of a template Drake publishes only as a download.
+
+In the web app the files are on a return's Export tab, under **For your tax software**. **Export for tax software** on All clients makes one ZIP with a folder per ticked client. Command line: `yoraito-tax software-export RETURN_ID ... --out FOLDER`. AI clients: `tax_software_export`.
+
+SSNs appear as their last four digits, as on the app's IRS forms.
+
 ## 4. The command line
 
 Everything in the web app can be done from a terminal. `uv run yoraito-tax --help` lists the commands; the common ones:
@@ -156,7 +172,7 @@ yoraito-tax bulk export BATCH_ID --out-dir ./out   # add --force to include retu
 
 `yoraito-tax mcp` starts an MCP server, so Claude Desktop, Claude Code or another MCP client can work on returns with you. Add it to the client's MCP settings with the command `uv run yoraito-tax mcp` (run in this folder).
 
-The server has 33 tools: create taxpayers and returns, ingest and review documents, calculate, ask, explain, generate the forms and evidence pack, workpapers and leadsheet, bulk status and export, client list import and bulk upload, last year's return, connected folders, and a return's history. Each tool is marked read, ask or write, and every call is recorded in an audit log. Files an AI client asks for are written inside the app's exports folder (or a folder you allowed with `YORAITO_TAX_INGEST_DIRS`), never anywhere else. Folders it can ingest are limited the same way.
+The server has 34 tools: create taxpayers and returns, ingest and review documents, calculate, ask, explain, generate the forms and evidence pack, workpapers and leadsheet, bulk status and export, client list import and bulk upload, last year's return, exports for tax software, connected folders, and a return's history. Each tool is marked read, ask or write, and every call is recorded in an audit log. Files an AI client asks for are written inside the app's exports folder (or a folder you allowed with `YORAITO_TAX_INGEST_DIRS`), never anywhere else. Folders it can ingest are limited the same way.
 
 ## 6. Yoraito AI and models
 
