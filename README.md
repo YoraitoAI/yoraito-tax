@@ -66,7 +66,7 @@ yoraito-tax is an open-source, local-first tax preparation tool that handles US 
 yoraito-tax fills a gap that **every major player has ignored**:
 - Commercial tools (TurboTax, H&R Block, TaxAct) are expensive and cloud-based
 - SignalsHQ is enterprise-priced and sits on top of existing tax software
-- Open-source options are either GPL/AGPL (can't fork) or abandoned/unlicensed
+- Open-source options are either GPL/AGPL (with copyleft obligations) or abandoned/unlicensed
 - No tool combines: free + local + AI-powered + evidence trail + MCP-native + bulk submissions
 
 **We are the only tool that is: free + local + AI-powered + evidence-trail + MCP-native + bulk-capable.**
