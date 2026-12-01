@@ -4,7 +4,7 @@ version = "0.1.0.dev0"
 description = "Open-source US individual tax preparation (Form 1040). Like TurboTax but free, local, and AI-powered."
 readme = "README.md"
 requires-python = ">=3.11"
-license = "MIT"
+license = "AGPL-3.0-only"
 dependencies = [
     "openpyxl>=3.1",
     "duckdb>=1.1",

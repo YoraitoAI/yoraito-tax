@@ -7,7 +7,7 @@
 **Product:** yoraito-tax
 **Alternative to:** TurboTax, H&R Block, TaxAct, FreeTaxUSA
 **Category:** Tax Preparation & Filing
-**License:** MIT (open source)
+**License:** AGPL-3.0-only (open source)
 **Status:** Draft
 **Target Release:** v1.0.0
 
@@ -55,7 +55,7 @@ yoraito-tax is an open-source, local-first tax preparation tool that handles US 
 
 ### Key Market Gaps
 
-1. **No MIT-licensed US 1040 tax filing tool exists** — all open-source options are GPL/AGPL or unlicensed
+1. **No permissively licensed US 1040 tax filing tool exists** — all open-source options are GPL/AGPL or unlicensed
 2. **No local-first tax tool with AI** — SignalsHQ is cloud SaaS, selftax is local but unlicensed
 3. **No open-source tool with evidence trail** — all commercial tools lack auditable calculation chains
 4. **No MCP-native tax tool** — no tax tool exposes operations as MCP tools for AI agents
@@ -775,7 +775,7 @@ SignalsHQ (signalshq.io) is the closest commercial competitor in the AI tax prep
 
 | Feature | SignalsHQ | yoraito-tax |
 |---------|-----------|-------------|
-| **License** | Proprietary SaaS | MIT (open source) |
+| **License** | Proprietary SaaS | AGPL-3.0-only (open source) |
 | **Price** | Enterprise (contact sales) | Free |
 | **Deployment** | Cloud SaaS | 100% local |
 | **Data privacy** | Cloud (SOC 2, §7216 compliant) | Data never leaves machine |
@@ -803,7 +803,7 @@ SignalsHQ (signalshq.io) is the closest commercial competitor in the AI tax prep
 - SOC 2 Type II certified, §7216 compliant
 
 **yoraito-tax strengths:**
-- Free and open source (MIT) — no per-return fees, no subscription
+- Free and open source (AGPL-3.0-only) — no per-return fees, no subscription
 - 100% local — tax data never leaves the machine (SignalsHQ is cloud SaaS)
 - BYOAI — works with any AI model (local or cloud), no vendor lock-in
 - No dependency on existing tax software — generates IRS-acceptable PDFs directly
@@ -820,7 +820,7 @@ SignalsHQ (signalshq.io) is the closest commercial competitor in the AI tax prep
 
 ### What yoraito-tax Does Differently
 1. **Local-first** — SignalsHQ is cloud SaaS. yoraito-tax runs on the user's machine.
-2. **Open source** — SignalsHQ is proprietary. yoraito-tax is MIT.
+2. **Open source** — SignalsHQ is proprietary. yoraito-tax is AGPL-3.0-only.
 3. **No existing software dependency** — SignalsHQ sits in front of Lacerte/UltraTax. yoraito-tax generates PDFs directly.
 4. **BYOAI** — SignalsHQ uses proprietary AI. yoraito-tax works with any model.
 5. **No per-return fees** — SignalsHQ is enterprise-priced. yoraito-tax is free.
