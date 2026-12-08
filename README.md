@@ -87,6 +87,16 @@ model call itself, so results do not depend on what is running on the machine.
   states and what is not covered.
 - [Examples](examples/README.md): sample documents and the returns they should produce.
 
+## MCP server in the desktop install
+
+The Windows installer also ships `yoraito-tax-mcp.exe` at
+`%LOCALAPPDATA%\Programs\Yoraito Tax\resources\mcp\yoraito-tax-mcp.exe`. The release page carries the same
+binary and its SHA-256. Add it as a local stdio MCP server.
+
+It reads and writes the same `~/.yoraito/tax` data as the app. The Claude suite serves the
+same tools through `yoraito-mcp`; this standalone binary is for YoraitoWork, Cursor and other
+MCP clients.
+
 ## License
 
 AGPL-3.0-only. See [LICENSE](LICENSE).
