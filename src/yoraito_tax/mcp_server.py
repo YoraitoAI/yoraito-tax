@@ -508,6 +508,15 @@ def tax_history(return_id: str, compare_from: str = "", compare_to: str = "") ->
     return json.dumps(out, indent=2, default=str)
 
 
+def register(target, context) -> None:
+    """yoraito-mcp pack: the same tax tools on the shared server, audited there; the workflow as a skill."""
+    from importlib import resources
+    for fn, annotations in TOOLS:
+        target.tool(name=fn.__name__, annotations=annotations)(fn)
+    skill = Path(__file__).resolve().parents[2] / "skills" / "yoraito-tax.md"
+    target.skill(skill if skill.is_file() else resources.files("yoraito_tax") / "skills" / "yoraito-tax.md")
+
+
 def main():
     from yoraito_core.paths import app_dir
     AUDIT.path = app_dir("tax") / "mcp_tool_calls.jsonl"
