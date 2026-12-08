@@ -34,7 +34,7 @@ dev = ["pytest>=8", "pytest-asyncio>=0.23", "httpx>=0.27", "pyinstaller>=6", "pa
 [tool.uv.sources]
 # yoraito-core is not on PyPI. It comes from GitHub at the commit the README pins (7f1ef75); uv.lock records it.
 # Move to a newer core: change rev, then uv lock --upgrade-package yoraito-core
-yoraito-core = { git = "https://github.com/YoraitoAI/yoraito-core", rev = "af6f778ce13d6533f6cb79742287322d3e73f915" }
+yoraito-core = { git = "https://github.com/YoraitoAI/yoraito-core", rev = "b881d59f3468811b009293451499c6c9d2224961" }
 
 [project.optional-dependencies]
 ai = ["anthropic>=0.40", "openai>=1.0"]

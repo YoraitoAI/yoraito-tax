@@ -518,9 +518,10 @@ def register(target, context) -> None:
 
 
 def main():
+    from yoraito_core.mcp import serve_stdio
     from yoraito_core.paths import app_dir
     AUDIT.path = app_dir("tax") / "mcp_tool_calls.jsonl"
-    mcp.run(transport="stdio")
+    serve_stdio(mcp)
 
 
 if __name__ == "__main__":

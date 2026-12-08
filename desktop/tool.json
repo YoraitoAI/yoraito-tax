@@ -2,8 +2,12 @@
   "name": "Yoraito Tax",
   "id": "tax",
   "appId": "ai.yoraito.tax",
-  "version": "0.1.0",
+  "version": "0.1.0-alpha.2",
   "description": "Local US individual tax preparation with an evidence trail.",
+  "mcp": {
+    "name": "yoraito-tax-mcp",
+    "module": "yoraito_tax.mcp_server"
+  },
   "port": 0,
   "healthPath": "/api/health",
   "externalLinks": [],
