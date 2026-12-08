@@ -1741,7 +1741,7 @@ wheels = [
 [[package]]
 name = "yoraito-core"
 version = "0.2.0"
-source = { git = "https://github.com/YoraitoAI/yoraito-core?rev=7f1ef75599a39549a4960fce4a155922ce0e8fab#7f1ef75599a39549a4960fce4a155922ce0e8fab" }
+source = { git = "https://github.com/YoraitoAI/yoraito-core?rev=af6f778ce13d6533f6cb79742287322d3e73f915#af6f778ce13d6533f6cb79742287322d3e73f915" }
 dependencies = [
     { name = "cryptography" },
     { name = "duckdb" },
@@ -1806,7 +1806,7 @@ requires-dist = [
     { name = "python-multipart", specifier = ">=0.0.9" },
     { name = "reportlab", specifier = ">=4.0" },
     { name = "uvicorn", specifier = ">=0.27" },
-    { name = "yoraito-core", git = "https://github.com/YoraitoAI/yoraito-core?rev=7f1ef75599a39549a4960fce4a155922ce0e8fab" },
+    { name = "yoraito-core", git = "https://github.com/YoraitoAI/yoraito-core?rev=af6f778ce13d6533f6cb79742287322d3e73f915" },
 ]
 provides-extras = ["ai", "ocr"]
 

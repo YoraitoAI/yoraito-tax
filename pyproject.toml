@@ -20,6 +20,9 @@ dependencies = [
     "pypdf>=6.21",
 ]
 
+[project.entry-points."yoraito.mcp_packs"]
+tax = "yoraito_tax.mcp_server:register"
+
 [project.scripts]
 yoraito-tax = "yoraito_tax.cli:main"
 yoraito-tax-web = "yoraito_tax.web.app:main"
@@ -31,7 +34,7 @@ dev = ["pytest>=8", "pytest-asyncio>=0.23", "httpx>=0.27", "pyinstaller>=6", "pa
 [tool.uv.sources]
 # yoraito-core is not on PyPI. It comes from GitHub at the commit the README pins (7f1ef75); uv.lock records it.
 # Move to a newer core: change rev, then uv lock --upgrade-package yoraito-core
-yoraito-core = { git = "https://github.com/YoraitoAI/yoraito-core", rev = "7f1ef75599a39549a4960fce4a155922ce0e8fab" }
+yoraito-core = { git = "https://github.com/YoraitoAI/yoraito-core", rev = "af6f778ce13d6533f6cb79742287322d3e73f915" }
 
 [project.optional-dependencies]
 ai = ["anthropic>=0.40", "openai>=1.0"]
@@ -43,6 +46,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/yoraito_tax"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"skills/yoraito-tax.md" = "yoraito_tax/skills/yoraito-tax.md"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
