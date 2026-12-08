@@ -1,6 +1,6 @@
 {
   "name": "Yoraito Tax",
-  "id": "yoraito-tax",
+  "id": "tax",
   "appId": "ai.yoraito.tax",
   "version": "0.1.0",
   "description": "Local US individual tax preparation with an evidence trail.",

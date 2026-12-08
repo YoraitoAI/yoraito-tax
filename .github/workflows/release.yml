@@ -28,7 +28,7 @@ jobs:
         run: |
           $env:YORAITO_PORT = "17849"
           $env:YORAITO_HOME = Join-Path $env:RUNNER_TEMP "yoraito-tax-smoke"
-          $exe = "desktop\stage\backend\yoraito-tax-backend\yoraito-tax-backend.exe"
+          $exe = "desktop\stage\backend\tax-backend\tax-backend.exe"
           if (-not (Test-Path $exe)) { throw "The backend was not built: $exe" }
           $p = Start-Process -FilePath $exe -PassThru
           $ok = $false
