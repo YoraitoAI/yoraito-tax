@@ -1,20 +1,27 @@
-"""Backend entry point for the Yoraito desktop app (Electron starts this program).
+"""Backend entry point for a Yoraito desktop app: the program Electron starts. The same file for every tool;
+what differs is in tool.json "backend" (bundled next to this program by build_desktop.py).
 
-It is the same FastAPI app as the web version, run quietly for the desktop shell:
+It runs the tool's ASGI app (FastAPI, or one wrapped by yoraito-core's LocalGuard) quietly for the desktop shell:
 
 * no console window and no browser: Electron shows the interface;
-* the port comes from Electron (``YORAITO_PORT``); the server only listens on 127.0.0.1;
-* all data lives in ``%LOCALAPPDATA%\\Yoraito\\`` (database, kept review files, logs), never in the install folder;
-* review history made by the earlier one-file program (``%LOCALAPPDATA%\\yoraito-model-diff\\``) is COPIED
-  across the first time, never moved or overwritten;
-* the routes that could send data to another service (AI summaries, Google Sheets by URL) are switched off,
-  and the environment variables that would enable them are ignored;
-* if Electron disappears without stopping us (a crash), this program notices and exits.
+* it listens on 127.0.0.1 only, on the port Electron passes in ``YORAITO_PORT``;
+* data lives in the tool's own folder, ``YORAITO_DATA_DIR`` from Electron: ``<YORAITO_HOME or ~/.yoraito>/<id>``;
+* folders listed in ``legacyDataDirs`` are COPIED in the first time, never moved or overwritten;
+* path prefixes in ``blockedRoutes`` answer 404, and variables in ``scrubEnv`` are removed before the app loads;
+* ``env`` sets variables before the app loads, with ``{data}`` (the data folder) and ``{port}`` filled in;
+* Electron stops it with POST /__desktop/shutdown (a token only Electron knows), so the app's own shutdown runs;
+* if Electron disappears without stopping it (a crash), this program notices and exits.
 
-This file does not change the web app or the comparison engine; it only starts them.
+The backend contract: ``backend.app`` names ``module:attribute``, an ASGI app (or, with ``"factory": true``, a
+function returning one). Work the app runs in the background starts in its ASGI lifespan, because this program
+only serves the app. It must answer the health route (tool.json ``healthPath``) with HTTP 200.
 """
 from __future__ import annotations
 
+import hmac
+import importlib
+import json
+import logging
 import os
 import shutil
 import sys
@@ -23,75 +30,66 @@ import time
 from pathlib import Path
 
 # Running without a console (PyInstaller --noconsole): uvicorn's logging expects real streams.
+# They stay open for the life of the program.
 if sys.stdout is None:
-    sys.stdout = open(os.devnull, "w")
+    sys.stdout = open(os.devnull, "w")  # noqa: SIM115
 if sys.stderr is None:
-    sys.stderr = open(os.devnull, "w")
+    sys.stderr = open(os.devnull, "w")  # noqa: SIM115
 
-bundle_dir = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-for candidate in (os.path.join(bundle_dir, "src"), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src")):
-    if os.path.isdir(candidate):
-        sys.path.insert(0, os.path.abspath(candidate))
-        break
-
-APP_FOLDER = "Yoraito"
-LEGACY_FOLDER = "yoraito-tax"
-
-# Routes that can send file contents to another service. The desktop app never needs them.
-BLOCKED_PREFIXES = ("/api/ai-summary", "/api/llm-status", "/api/diff-sheets")
-
-# Settings that would switch on a cloud service. Removed so a stray environment variable cannot enable them.
-SCRUBBED_ENV = (
-    "YORAITO_AI_PROVIDER", "YORAITO_AI_API_KEY", "YORAITO_AI_BASE_URL", "YORAITO_AI_MODEL",
-    "YORAITO_GOOGLE_CREDENTIALS", "ANTHROPIC_API_KEY", "OPENAI_API_KEY",
-)
+HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+MIGRATION_MARKER = ".migrated-from"
 
 
-def local_app_data() -> Path:
-    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-    return Path(base)
+def load_tool() -> dict:
+    return json.loads((HERE / "tool.json").read_text(encoding="utf-8"))
 
 
-def data_dir() -> Path:
-    """Where this user's data lives (created if missing)."""
-    path = local_app_data() / APP_FOLDER
+def data_dir(tool: dict) -> Path:
+    """Where this tool keeps its data: the folder Electron passes in, else yoraito-core's layout."""
+    given = os.environ.get("YORAITO_DATA_DIR")
+    path = Path(given) if given else Path(os.environ.get("YORAITO_HOME") or Path.home() / ".yoraito") / tool["id"]
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
-def migrate_legacy_data(new_dir: Path, legacy_dir: Path) -> str:
-    """Copy review history from the old folder into the new one. Returns what happened.
+def copy_legacy_data(new_dir: Path, legacy_dirs: list[str]) -> str:
+    """Copy the first existing legacy folder into ``new_dir`` once. Returns what happened.
 
-    Copy, never move: the old folder is left exactly as it was. Nothing in ``new_dir`` is overwritten: if a
-    database already exists there, nothing is copied.
+    Copy, never move: the old folder is left exactly as it was. Nothing in ``new_dir`` is overwritten. The shell's
+    own folders (``electron``, ``logs``) don't count as data. A marker file records that the copy was made.
     """
-    legacy_db = legacy_dir / "reviews.db"
-    new_db = new_dir / "reviews.db"
-    if not legacy_db.is_file():
-        return "no earlier data"
-    if new_db.exists():
+    if (new_dir / MIGRATION_MARKER).exists():
+        return "copied earlier"
+    if any(p.name not in ("electron", "logs") for p in new_dir.iterdir()):
         return "kept existing data"
-    made: list[Path] = []
-    try:
-        for name in ("reviews.db", "reviews.db.wal"):
-            src = legacy_dir / name
-            if src.is_file():
-                shutil.copy2(src, new_dir / name)
-                made.append(new_dir / name)
-        old_files = legacy_dir / "review_files"
-        new_files = new_dir / "review_files"
-        if old_files.is_dir() and not new_files.exists():
-            shutil.copytree(old_files, new_files)
-            made.append(new_files)
-    except Exception:
-        # Leave no half-copied database behind: the next start tries again from the untouched original.
-        for path in made:
-            if path.is_dir():
-                shutil.rmtree(path, ignore_errors=True)
-            else:
-                path.unlink(missing_ok=True)
-        raise
-    return "copied earlier data"
+    for raw in legacy_dirs:
+        legacy = Path(os.path.expandvars(os.path.expanduser(raw)))
+        if not legacy.is_dir() or legacy.resolve() == new_dir.resolve():
+            continue
+        made: list[Path] = []
+        try:
+            for item in legacy.iterdir():
+                if item.name in ("electron", "logs"):
+                    continue  # another shell's profile and logs are not data
+                target = new_dir / item.name
+                if target.exists():
+                    continue
+                if item.is_dir():
+                    shutil.copytree(item, target)
+                else:
+                    shutil.copy2(item, target)
+                made.append(target)
+            (new_dir / MIGRATION_MARKER).write_text(str(legacy), encoding="utf-8")
+        except Exception:
+            # Leave nothing half-copied: the next start tries again from the untouched original.
+            for path in made:
+                if path.is_dir():
+                    shutil.rmtree(path, ignore_errors=True)
+                else:
+                    path.unlink(missing_ok=True)
+            raise
+        return f"copied {legacy}"
+    return "no earlier data"
 
 
 def _process_is_running(pid: int) -> bool:
@@ -127,54 +125,91 @@ def _exit_when_parent_dies(parent_pid: int) -> None:
             os._exit(0)
 
 
-def block_external_routes(app) -> None:
-    """Answer 404 for the routes in BLOCKED_PREFIXES (added before the server starts)."""
-    from fastapi.responses import JSONResponse
+class DesktopApp:
+    """An ASGI wrapper: the shutdown route Electron calls, and 404 for the tool's blocked routes.
 
-    @app.middleware("http")
-    async def _block_external_routes(request, call_next):
-        if request.url.path.startswith(BLOCKED_PREFIXES):
-            return JSONResponse(status_code=404, content={"detail": "Not available in the desktop app."})
-        return await call_next(request)
+    A wrapper rather than FastAPI middleware, so it works for any ASGI app, including one already wrapped
+    by yoraito-core's LocalGuard.
+    """
+
+    def __init__(self, app, blocked: tuple[str, ...], token: str) -> None:
+        self.app = app
+        self.blocked = blocked
+        self.token = token.encode()
+        self.server = None  # set once the uvicorn server exists
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            path = scope.get("path", "")
+            if path == "/__desktop/shutdown":
+                return await self._shutdown(scope, send)
+            if self.blocked and path.startswith(self.blocked):
+                return await self._answer(send, 404, {"detail": "Not available in the desktop app."})
+        return await self.app(scope, receive, send)
+
+    async def _shutdown(self, scope, send):
+        given = dict(scope.get("headers") or []).get(b"x-yoraito-shutdown", b"")
+        if scope.get("method") != "POST" or not self.token or not hmac.compare_digest(given, self.token):
+            return await self._answer(send, 404, {"detail": "Not Found"})
+        if self.server is not None:
+            self.server.should_exit = True  # uvicorn stops accepting, then runs the app's lifespan shutdown
+        return await self._answer(send, 202, {"stopping": True})
+
+    @staticmethod
+    async def _answer(send, status: int, body: dict):
+        payload = json.dumps(body).encode()
+        await send({"type": "http.response.start", "status": status,
+                    "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(payload)).encode())]})
+        await send({"type": "http.response.body", "body": payload})
 
 
-def configure_environment() -> Path:
-    for name in SCRUBBED_ENV:
+def configure(tool: dict, port: str) -> Path:
+    backend = tool.get("backend") or {}
+    for name in backend.get("scrubEnv") or []:
         os.environ.pop(name, None)
-    base = data_dir()
-    try:
-        outcome = migrate_legacy_data(base, local_app_data() / LEGACY_FOLDER)
-    except Exception as exc:  # never stop the app over this: it starts with an empty history and says why
-        outcome = f"could not copy earlier data ({exc.__class__.__name__}); the original was not touched"
+    base = data_dir(tool)
     logs = base / "logs"
     logs.mkdir(parents=True, exist_ok=True)
-    os.environ["YORAITO_REVIEW_DB"] = str(base / "reviews.db")
-    os.environ["YORAITO_REVIEW_FILES"] = str(base / "review_files")
-    os.environ["YORAITO_LOG_FILE"] = str(logs / "backend.log")
-    os.environ["YORAITO_NO_BROWSER"] = "1"
     try:
-        with open(logs / "backend.log", "a", encoding="utf-8") as fh:
-            fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} startup data={base} legacy_migration={outcome}\n")
-    except OSError:
-        pass
+        outcome = copy_legacy_data(base, backend.get("legacyDataDirs") or [])
+    except Exception as exc:  # noqa: BLE001  never stop the app over this: it starts without the old data
+        outcome = f"could not copy earlier data ({exc.__class__.__name__}); the original was not touched"
+    for name, value in (backend.get("env") or {}).items():
+        os.environ[name] = str(value).replace("{data}", str(base)).replace("{port}", port)
+    logging.basicConfig(filename=logs / "backend.log", level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logging.getLogger("yoraito.desktop").info("startup data=%s legacy=%s", base, outcome)
     return base
 
 
+def load_app(spec: str, factory: bool):
+    module_name, _, attribute = spec.partition(":")
+    if not module_name or not attribute:
+        raise SystemExit(f'tool.json backend.app must look like "package.module:app", not {spec!r}')
+    target = getattr(importlib.import_module(module_name), attribute)
+    return target() if factory else target
+
+
 def main() -> None:
-    port = os.environ.get("YORAITO_PORT")
-    if not port or not port.isdigit():
+    port = os.environ.get("YORAITO_PORT", "")
+    if not port.isdigit():
         print("YORAITO_PORT must be set by the desktop shell.", file=sys.stderr)
         sys.exit(2)
-    configure_environment()
+    tool = load_tool()
+    configure(tool, port)
 
-    parent = os.environ.get("YORAITO_PARENT_PID")
-    if parent and parent.isdigit():
+    parent = os.environ.get("YORAITO_PARENT_PID", "")
+    if parent.isdigit():
         threading.Thread(target=_exit_when_parent_dies, args=(int(parent),), daemon=True).start()
 
-    from yoraito_tax.web.app import app, main as run_server
+    import uvicorn
 
-    block_external_routes(app)
-    run_server()  # binds 127.0.0.1:YORAITO_PORT and blocks
+    backend = tool.get("backend") or {}
+    app = DesktopApp(load_app(backend["app"], bool(backend.get("factory"))),
+                     tuple(backend.get("blockedRoutes") or ()), os.environ.get("YORAITO_SHUTDOWN_TOKEN", ""))
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=int(port), log_config=None, access_log=False))
+    app.server = server
+    server.run()
 
 
 if __name__ == "__main__":

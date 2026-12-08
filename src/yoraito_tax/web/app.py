@@ -9,6 +9,7 @@ from pathlib import Path
 from fastapi import Body, FastAPI, Form, HTTPException, UploadFile, File
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from yoraito_tax import __version__
 from yoraito_tax.storage import TaxStore
 from yoraito_tax.safety import xml_text
 from yoraito_tax.models import Taxpayer, FilingStatus, TaxReturn, ReturnStatus
@@ -19,7 +20,7 @@ from yoraito_tax.ai import suggest_deductions, check_compliance, explain_concept
 
 DEFAULT_PORT = 17845
 
-app = FastAPI(title="yoraito-tax", description="US individual tax preparation (Form 1040)", version="0.1.0")
+app = FastAPI(title="yoraito-tax", description="US individual tax preparation (Form 1040)", version=__version__)
 
 static_dir = Path(__file__).parent / "static"
 if static_dir.exists():
@@ -815,13 +816,40 @@ def login(key: str = ""):
     return response
 
 
+def _install_key_path():
+    from yoraito_core.paths import app_dir
+    return app_dir("tax") / "install-key"
+
+
 def install_key() -> str:
-    """The per-install key: YORAITO_TAX_INSTALL_KEY, else the OS keychain (created on first use)."""
+    """The per-install key: YORAITO_TAX_INSTALL_KEY, else the key file, else the OS keychain (created on first use).
+
+    The key file lets the desktop shell load the app's login page without asking the keychain from a second
+    process. It lives beside the tax data, is written once, and is readable only by this user where the OS
+    supports POSIX modes.
+    """
     if os.environ.get("YORAITO_TAX_INSTALL_KEY"):
         return os.environ["YORAITO_TAX_INSTALL_KEY"]
+    path = _install_key_path()
+    if path.is_file():
+        saved = path.read_text(encoding="utf-8").strip()
+        if saved:
+            return saved
     from yoraito_core import installkey
     from yoraito_core.secretstore import KeyringSecretStore
-    return installkey.load_or_create(KeyringSecretStore(), INSTALL_KEY_APP)
+    key = installkey.load_or_create(KeyringSecretStore(), INSTALL_KEY_APP)
+    path.write_text(key + "\n", encoding="utf-8")
+    try:
+        path.chmod(0o600)
+    except OSError:
+        pass
+    return key
+
+
+def desktop_app():
+    """The ASGI app the desktop shell starts: local guard on, key file written before health is ready."""
+    port = int(os.environ.get("YORAITO_PORT", DEFAULT_PORT))
+    return create_app(port, install_key())
 
 
 def create_app(port: int, key: str | None = None):

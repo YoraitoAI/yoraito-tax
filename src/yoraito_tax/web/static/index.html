@@ -509,5 +509,6 @@ if (new URLSearchParams(location.search).get("connected")) {     // back from On
   history.replaceState(null, "", "/"); allClients().then(() => toast("Signed in")).catch(e => toast(e.message));
 }
 </script>
+<footer style="margin-top:32px;padding:16px 24px;border-top:1px solid #d9dee8;color:#5b6472;font-size:12px;line-height:1.5">Yoraito Tax is alpha software. It prepares the forms for your review. It is not a tax preparer, does not give tax advice and does not file a return. Check every figure before you use the return.</footer>
 </body>
 </html>

@@ -3,4 +3,4 @@
 Like TurboTax but free, local, and AI-powered. AI proposes, code executes.
 """
 
-__version__ = "0.1.0.dev0"
+__version__ = "0.1.0a1"

@@ -1,0 +1,49 @@
+{
+  "name": "Yoraito Tax",
+  "id": "yoraito-tax",
+  "appId": "ai.yoraito.tax",
+  "version": "0.1.0",
+  "description": "Local US individual tax preparation with an evidence trail.",
+  "port": 0,
+  "healthPath": "/api/health",
+  "externalLinks": [],
+  "crashMessage": "Your tax data on this computer is safe.",
+  "startup": {
+    "path": "/login",
+    "keyFile": "tax/install-key",
+    "keyParam": "key"
+  },
+  "backend": {
+    "app": "yoraito_tax.web.app:desktop_app",
+    "factory": true,
+    "blockedRoutes": [],
+    "scrubEnv": [
+      "OPENAI_API_KEY",
+      "ANTHROPIC_API_KEY",
+      "YORAITO_TAX_ONEDRIVE_CLIENT_ID",
+      "YORAITO_TAX_GOOGLE_CLIENT_ID"
+    ],
+    "env": {},
+    "legacyDataDirs": []
+  },
+  "build": {
+    "pythonPaths": [
+      "src"
+    ],
+    "addData": [
+      [
+        "src/yoraito_tax/web/static",
+        "yoraito_tax/web/static"
+      ]
+    ],
+    "hiddenImports": [
+      "yoraito_tax.web.app"
+    ],
+    "collectSubmodules": [
+      "uvicorn",
+      "yoraito_tax"
+    ],
+    "frontend": null,
+    "noticesPackage": "yoraito-tax"
+  }
+}
