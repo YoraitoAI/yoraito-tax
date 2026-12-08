@@ -44,7 +44,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: yoraito-tax-windows
-          path: release/*
+          path: |
+            release/*.exe
+            release/*.sha256
+            release/RELEASE_NOTES.md
           if-no-files-found: error
           retention-days: 14
       - name: Publish the release
