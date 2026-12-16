@@ -132,7 +132,7 @@ def ask(store, return_id: str, question: str, llm: Callable[[str, str], str] | N
         llm = get_llm_call()
     if llm is None:
         return {"answer": None, "facts": facts, "unchecked_numbers": [],
-                "error": "No model is set up (YORAITO_AI_PROVIDER); the facts and checks above are worked out without one."}
+                "error": "No model is set up. Open AI settings to choose one; the facts and checks above are worked out without one."}
     local = llm_is_local() if local is None else local
     names = []
     row = store.conn.execute("SELECT t.first_name, t.last_name FROM taxpayers t JOIN tax_returns r ON r.taxpayer_id = t.id "

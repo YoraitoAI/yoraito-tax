@@ -114,5 +114,5 @@ def test_bulk_cli_and_mcp(client, tmp_path, capsys):
     assert "Sam_Okafor_2025 source documents.pdf" in capsys.readouterr().out
     done = json.loads(mcp_server.tax_software_export(ids["Margaret Chen"]))
     assert len(done["files"]) == 4 and all(Path(f).exists() for f in done["files"])
-    page = client.get("/").text
+    page = client.get("/").text + client.get("/static/app.js").text
     assert 'id="software-selected"' in page

@@ -120,7 +120,7 @@
       data.suggestions.forEach(s => { html += `<div class="doc-item"><span>${s.description || s.type}</span><span>$${s.estimated_amount || 0}</span></div>`; });
       document.getElementById('calc-result').innerHTML += html;
     } else {
-      document.getElementById('calc-result').innerHTML += '<div class="status info">No AI suggestions available (configure YORAITO_AI_* env vars)</div>';
+      document.getElementById('calc-result').innerHTML += '<div class="status info">No AI suggestions available (open AI settings in the main app)</div>';
     }
   }
 

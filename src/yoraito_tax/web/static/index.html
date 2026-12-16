@@ -67,6 +67,9 @@
   dialog { border: 1px solid var(--line); border-radius: 12px; padding: 18px; width: 380px; margin: auto; }
   dialog label { display: block; margin: 8px 0 3px; color: var(--muted); font-size: 12.5px; }
   dialog input, dialog select { width: 100%; padding: 7px; border: 1px solid var(--line); border-radius: 6px; }
+  #ai-dialog { width: 480px; }
+  #ai-dialog p { color: var(--muted); font-size: 12.5px; margin: 4px 0 8px; }
+  #ai-dialog .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 12px; }
   .row-end { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
   .toast { position: fixed; bottom: 18px; right: 18px; background: var(--ink); color: #fff; border-radius: 8px; padding: 9px 14px; display: none; }
   @media (max-width: 860px) { .app { grid-template-columns: 1fr; } .figures { grid-template-columns: repeat(2, 1fr); } }
@@ -79,6 +82,7 @@
     <div class="sub">US individual returns, on this computer. <a href="/classic">Classic page</a></div>
     <button class="btn" id="new-return">New return</button>
     <button class="btn ghost" id="all-clients">All clients</button>
+    <button class="btn ghost" id="ai-settings-btn" type="button" style="display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;margin-top:8px">AI settings <span class="src" id="ai-status">AI: off</span></button>
     <div class="returns" id="returns"></div>
   </aside>
   <main id="main"><div class="empty">Choose a return, or start a new one.</div></main>
@@ -102,6 +106,25 @@
     <label for="nr-year">Tax year</label><input id="nr-year" type="number" value="2025">
     <div class="row-end"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button>
       <button class="btn" value="ok">Create</button></div>
+  </form>
+</dialog>
+<dialog id="ai-dialog" aria-labelledby="ai-title">
+  <form id="ai-form">
+    <h3 id="ai-title">AI settings</h3>
+    <p>Choose one model provider for Ask Yoraito AI, AI suggestions and the other AI features. Settings are saved only on this computer; the API key is never shown again. With Ollama, nothing leaves this computer.</p>
+    <label for="ai-provider">Provider</label>
+    <select id="ai-provider">
+      <option value="auto">Auto (local Ollama if installed)</option>
+      <option value="ollama">Ollama (local model)</option>
+      <option value="openai">OpenAI / OpenAI-compatible</option>
+      <option value="anthropic">Anthropic (Claude)</option>
+      <option value="off">Off</option>
+    </select>
+    <div id="ai-base-field"><label for="ai-base">Base URL (OpenAI-compatible / Ollama)</label><input id="ai-base" type="text" maxlength="300" autocomplete="off" placeholder="https://api.openai.com/v1"></div>
+    <label for="ai-model">Model (optional)</label><input id="ai-model" type="text" maxlength="120" autocomplete="off" placeholder="Default for the provider">
+    <label for="ai-key">API key</label><input id="ai-key" type="password" maxlength="300" autocomplete="off" placeholder="Paste API key">
+    <p id="ai-msg" role="status"></p>
+    <div class="row"><button class="btn ghost" type="button" id="ai-cancel">Cancel</button><button class="btn" type="submit" id="ai-save">Save</button></div>
   </form>
 </dialog>
 <div class="toast" id="toast"></div>

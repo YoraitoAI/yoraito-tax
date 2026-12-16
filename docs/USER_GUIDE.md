@@ -194,6 +194,8 @@ The app works without any model: documents are read from their fields and text, 
 
 | Setting | Meaning |
 |---|---|
+In the web or desktop app, open **AI settings** in the sidebar to choose a provider (Auto, Ollama, OpenAI/OpenAI-compatible or Anthropic) with a model and API key. Settings are saved only on this computer and the API key is never shown again. The environment variables below also work for CLI/MCP use.
+
 | `YORAITO_AI_PROVIDER` | `auto` (default), `ollama`, `openai`, `anthropic` or `none` |
 | `YORAITO_AI_BASE_URL` | a local server (Ollama, LM Studio) or an OpenAI-compatible endpoint |
 | `YORAITO_AI_MODEL` | the model name |

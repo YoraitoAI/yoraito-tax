@@ -8,6 +8,8 @@ import urllib.error
 import urllib.request
 from typing import Callable
 
+from . import ai_config
+
 OLLAMA_URL = "http://localhost:11434"
 LOCAL_HOST_HINTS = ("ollama", "localhost", "127.0.0.1")
 
@@ -59,23 +61,68 @@ def llm_is_local() -> bool:
     models too."""
     if os.environ.get("YORAITO_AI_REDACT", "").lower() == "always":
         return False
-    provider = os.environ.get("YORAITO_AI_PROVIDER", "auto").lower()
-    api_key = os.environ.get("YORAITO_AI_API_KEY", "")
-    base_url = os.environ.get("YORAITO_AI_BASE_URL", "")
+    env = ai_config.effective_env()
+    provider = env["provider"]
+    api_key = env["api_key"]
+    base_url = env["base_url"]
+    if provider in ("off", "none"):
+        return False
     if provider == "ollama":
         return True
     if provider == "anthropic" or api_key.startswith("sk-ant-"):
         return False
     if base_url:
         return _is_local(base_url)
+    if provider == "openai":
+        return False
     return not api_key                       # auto with no key and no URL: the local Ollama
 
 
+def describe_model() -> dict:
+    """The provider/model the AI features would use; never includes the API key."""
+    env = ai_config.effective_env()
+    provider = env["provider"]
+    api_key = env["api_key"]
+    base_url = env["base_url"]
+    model = env["model"]
+    if provider in ("off", "none"):
+        return {"configured": False}
+    if provider == "auto":
+        if api_key.startswith("sk-ant-"):
+            provider = "anthropic"
+        elif base_url and _is_local(base_url):
+            provider = "ollama"
+        elif api_key:
+            provider = "openai"
+        elif base_url:
+            provider = "openai"
+        else:
+            try:
+                _fetch_json(f"{OLLAMA_URL}/api/tags")
+                provider = "ollama"
+            except Exception:
+                return {"configured": False}
+    if provider == "anthropic":
+        return {"configured": True, "provider": "anthropic", "model": model or "claude-sonnet-4-20250514", "local": False}
+    if provider == "ollama":
+        base_url = base_url or f"{OLLAMA_URL}/v1"
+        return {"configured": True, "provider": "ollama", "model": model or (list_local_models(base_url) or ["llama3.2"])[0], "local": True}
+    if provider == "openai":
+        base_url = base_url or "https://api.openai.com/v1"
+        return {"configured": True, "provider": "openai",
+                "model": model or ("gpt-4o-mini" if not _is_local(base_url) else (list_local_models(base_url) or ["gpt-4o-mini"])[0]),
+                "local": _is_local(base_url)}
+    return {"configured": False}
+
+
 def get_llm_call() -> Callable[[str, str], str] | None:
-    provider = os.environ.get("YORAITO_AI_PROVIDER", "auto").lower()
-    api_key = os.environ.get("YORAITO_AI_API_KEY", "")
-    base_url = os.environ.get("YORAITO_AI_BASE_URL", "")
-    model = os.environ.get("YORAITO_AI_MODEL", "")
+    env = ai_config.effective_env()
+    provider = env["provider"]
+    if provider in ("off", "none"):
+        return None
+    api_key = env["api_key"]
+    base_url = env["base_url"]
+    model = env["model"]
 
     if provider == "auto":
         if api_key.startswith("sk-ant-"):

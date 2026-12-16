@@ -395,6 +395,54 @@ $("new-form").onsubmit = async e => {
   const created = await (await api("/api/return", {method: "POST", body: rf})).json();
   tab = "documents"; await loadReturns(created.id);
 };
+
+/* AI settings: choose a provider without editing environment variables. */
+async function refreshAiStatus() {
+  try {
+    const s = await (await api("/api/ai/settings")).json();
+    const badge = $("ai-status");
+    if (badge) badge.textContent = s.configured ? "AI: on" : "AI: off";
+  } catch (e) { /* leave the default off label */ }
+}
+function syncAiFields() {
+  const p = $("ai-provider").value, off = p === "off";
+  $("ai-model").disabled = off;
+  $("ai-key").disabled = off;
+  $("ai-base").disabled = off || p === "anthropic";
+  $("ai-base-field").hidden = off || p === "anthropic";
+  $("ai-base").placeholder = p === "ollama" ? "http://localhost:11434/v1" : "https://api.openai.com/v1";
+}
+async function showAiSettings() {
+  let s;
+  try { s = await (await api("/api/ai/settings")).json(); } catch (e) { toast(e.message); return; }
+  $("ai-provider").value = s.provider || "auto";
+  $("ai-model").value = s.provider === "off" ? "" : (s.model || "");
+  $("ai-base").value = s.base_url || "";
+  $("ai-key").value = "";
+  $("ai-key").placeholder = s.api_key_saved ? "Saved - leave blank to keep it" : (s.provider === "ollama" ? "Not needed for Ollama" : "Paste API key");
+  $("ai-msg").textContent = s.configured ? `AI is on (${s.active_provider || s.provider}${s.model ? " - " + s.model : ""}).` : (s.hint || "");
+  syncAiFields();
+  $("ai-dialog").showModal();
+}
+$("ai-settings-btn").onclick = showAiSettings;
+$("ai-provider").onchange = syncAiFields;
+$("ai-cancel").onclick = () => $("ai-dialog").close();
+$("ai-form").onsubmit = async e => {
+  e.preventDefault();
+  const button = $("ai-save"); button.disabled = true; $("ai-msg").textContent = "Saving...";
+  try {
+    const r = await api("/api/ai/settings", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({provider: $("ai-provider").value, model: $("ai-model").value.trim(),
+        base_url: $("ai-base").value.trim(), api_key: $("ai-key").value})});
+    if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.detail || r.statusText); }
+    $("ai-dialog").close(); await refreshAiStatus();
+    toast("AI settings saved");
+    if (tab === "ask" && current) render();
+  } catch (err) { $("ai-msg").textContent = err.message; }
+  finally { button.disabled = false; }
+};
+refreshAiStatus();
+
 loadReturns().catch(e => toast(e.message));
 if (new URLSearchParams(location.search).get("connected")) {     // back from OneDrive / Google Drive sign-in
   history.replaceState(null, "", "/"); allClients().then(() => toast("Signed in")).catch(e => toast(e.message));
