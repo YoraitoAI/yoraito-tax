@@ -16,8 +16,14 @@ from reportlab.lib.colors import HexColor
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 
 
-NAVY = HexColor("#1a1a2e")
-BLUE = HexColor("#4361ee")
+# Yoraito Labs lockups v2. GOLD_TEXT is the lockup gold darkened to stay readable as text on white (5:1).
+INK = HexColor("#10192E")
+GOLD_TEXT = HexColor("#91681D")
+RULE = HexColor("#E3DED2")
+FILL = HexColor("#F3EFE6")
+PAPER = HexColor("#FAF8F3")
+NAVY = INK
+BLUE = HexColor("#4361ee")  # the former accent, kept for anything that imports it
 GREY = HexColor("#666666")
 
 
@@ -115,7 +121,7 @@ def generate_summary_pdf(store, return_id: str, output_path: str) -> str:
     story = []
 
     title_style = ParagraphStyle('Title', parent=styles['Title'], fontSize=14, spaceAfter=2, textColor=NAVY, fontName='Helvetica-Bold')
-    section_style = ParagraphStyle('Section', parent=styles['Heading2'], fontSize=11, spaceBefore=8, spaceAfter=3, textColor=BLUE, fontName='Helvetica-Bold')
+    section_style = ParagraphStyle('Section', parent=styles['Heading2'], fontSize=11, spaceBefore=8, spaceAfter=3, textColor=GOLD_TEXT, fontName='Helvetica-Bold')
     normal = ParagraphStyle('Normal', parent=styles['Normal'], fontSize=8.5, leading=11)
     small = ParagraphStyle('Small', parent=normal, fontSize=7.5, textColor=GREY)
 
@@ -137,7 +143,7 @@ def generate_summary_pdf(store, return_id: str, output_path: str) -> str:
         ('FONTNAME', (2, 0), (2, -1), 'Helvetica-Bold'),
         ('TOPPADDING', (0, 0), (-1, -1), 2),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
-        ('LINEBELOW', (0, 0), (-1, -1), 0.3, HexColor('#dee2e6')),
+        ('LINEBELOW', (0, 0), (-1, -1), 0.3, RULE),
     ]))
     story.append(t)
     story.append(Spacer(1, 8))
@@ -154,15 +160,15 @@ def generate_summary_pdf(store, return_id: str, output_path: str) -> str:
     income_data.append(["9", "Total income", f"${total_income:,.2f}"])
     t = Table(income_data, colWidths=[0.6*inch, 3.9*inch, 1.5*inch])
     t.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), HexColor('#4361ee')),
-        ('TEXTCOLOR', (0, 0), (-1, 0), HexColor('#ffffff')),
+        ('BACKGROUND', (0, 0), (-1, 0), INK),
+        ('TEXTCOLOR', (0, 0), (-1, 0), PAPER),
         ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
         ('FONTNAME', (0, -1), (-1, -1), 'Helvetica-Bold'),
         ('FONTSIZE', (0, 0), (-1, -1), 8.5),
-        ('GRID', (0, 0), (-1, -1), 0.3, HexColor('#dee2e6')),
+        ('GRID', (0, 0), (-1, -1), 0.3, RULE),
         ('TOPPADDING', (0, 0), (-1, -1), 2),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
-        ('BACKGROUND', (0, -1), (-1, -1), HexColor('#e9ecef')),
+        ('BACKGROUND', (0, -1), (-1, -1), FILL),
     ]))
     story.append(t)
     story.append(Spacer(1, 6))
@@ -178,11 +184,11 @@ def generate_summary_pdf(store, return_id: str, output_path: str) -> str:
         adj_data.append(["10", "Total adjustments", f"${total_adj:,.2f}"])
         t = Table(adj_data, colWidths=[0.6*inch, 3.9*inch, 1.5*inch])
         t.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), HexColor('#e9ecef')),
+            ('BACKGROUND', (0, 0), (-1, 0), FILL),
             ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
             ('FONTNAME', (0, -1), (-1, -1), 'Helvetica-Bold'),
             ('FONTSIZE', (0, 0), (-1, -1), 8.5),
-            ('GRID', (0, 0), (-1, -1), 0.3, HexColor('#dee2e6')),
+            ('GRID', (0, 0), (-1, -1), 0.3, RULE),
             ('TOPPADDING', (0, 0), (-1, -1), 2),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
         ]))
@@ -195,10 +201,10 @@ def generate_summary_pdf(store, return_id: str, output_path: str) -> str:
     agi_data = [["11", "Adjusted Gross Income (AGI)", f"${agi:,.2f}"]]
     t = Table(agi_data, colWidths=[0.6*inch, 3.9*inch, 1.5*inch])
     t.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, -1), HexColor('#e9ecef')),
+        ('BACKGROUND', (0, 0), (-1, -1), FILL),
         ('FONTNAME', (0, 0), (-1, -1), 'Helvetica-Bold'),
         ('FONTSIZE', (0, 0), (-1, -1), 9),
-        ('GRID', (0, 0), (-1, -1), 0.5, HexColor('#dee2e6')),
+        ('GRID', (0, 0), (-1, -1), 0.5, RULE),
         ('TOPPADDING', (0, 0), (-1, -1), 3),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
     ]))
@@ -214,7 +220,7 @@ def generate_summary_pdf(store, return_id: str, output_path: str) -> str:
     t = Table(ded_data, colWidths=[0.6*inch, 3.9*inch, 1.5*inch])
     t.setStyle(TableStyle([
         ('FONTSIZE', (0, 0), (-1, -1), 8.5),
-        ('GRID', (0, 0), (-1, -1), 0.3, HexColor('#dee2e6')),
+        ('GRID', (0, 0), (-1, -1), 0.3, RULE),
         ('TOPPADDING', (0, 0), (-1, -1), 2),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
     ]))
@@ -226,10 +232,10 @@ def generate_summary_pdf(store, return_id: str, output_path: str) -> str:
     ti_data = [["15", "Taxable income", f"${taxable_income:,.2f}"]]
     t = Table(ti_data, colWidths=[0.6*inch, 3.9*inch, 1.5*inch])
     t.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, -1), HexColor('#e9ecef')),
+        ('BACKGROUND', (0, 0), (-1, -1), FILL),
         ('FONTNAME', (0, 0), (-1, -1), 'Helvetica-Bold'),
         ('FONTSIZE', (0, 0), (-1, -1), 9),
-        ('GRID', (0, 0), (-1, -1), 0.5, HexColor('#dee2e6')),
+        ('GRID', (0, 0), (-1, -1), 0.5, RULE),
         ('TOPPADDING', (0, 0), (-1, -1), 3),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
     ]))
@@ -248,15 +254,15 @@ def generate_summary_pdf(store, return_id: str, output_path: str) -> str:
     tax_data.append(["24", "Total tax", f"${total_tax:,.2f}"])
     t = Table(tax_data, colWidths=[0.6*inch, 3.9*inch, 1.5*inch])
     t.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), HexColor('#4361ee')),
-        ('TEXTCOLOR', (0, 0), (-1, 0), HexColor('#ffffff')),
+        ('BACKGROUND', (0, 0), (-1, 0), INK),
+        ('TEXTCOLOR', (0, 0), (-1, 0), PAPER),
         ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
         ('FONTNAME', (0, -1), (-1, -1), 'Helvetica-Bold'),
         ('FONTSIZE', (0, 0), (-1, -1), 8.5),
-        ('GRID', (0, 0), (-1, -1), 0.3, HexColor('#dee2e6')),
+        ('GRID', (0, 0), (-1, -1), 0.3, RULE),
         ('TOPPADDING', (0, 0), (-1, -1), 2),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
-        ('BACKGROUND', (0, -1), (-1, -1), HexColor('#e9ecef')),
+        ('BACKGROUND', (0, -1), (-1, -1), FILL),
     ]))
     story.append(t)
     story.append(Spacer(1, 6))
@@ -269,10 +275,10 @@ def generate_summary_pdf(store, return_id: str, output_path: str) -> str:
             cred_data.append([c.get("type", ""), c.get("type", "").replace("_", " ").title(), f"${c['amount']:,.2f}"])
         t = Table(cred_data, colWidths=[0.6*inch, 3.9*inch, 1.5*inch])
         t.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), HexColor('#e9ecef')),
+            ('BACKGROUND', (0, 0), (-1, 0), FILL),
             ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
             ('FONTSIZE', (0, 0), (-1, -1), 8.5),
-            ('GRID', (0, 0), (-1, -1), 0.3, HexColor('#dee2e6')),
+            ('GRID', (0, 0), (-1, -1), 0.3, RULE),
             ('TOPPADDING', (0, 0), (-1, -1), 2),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
         ]))
@@ -286,7 +292,7 @@ def generate_summary_pdf(store, return_id: str, output_path: str) -> str:
     t = Table(pay_data, colWidths=[0.6*inch, 3.9*inch, 1.5*inch])
     t.setStyle(TableStyle([
         ('FONTSIZE', (0, 0), (-1, -1), 8.5),
-        ('GRID', (0, 0), (-1, -1), 0.3, HexColor('#dee2e6')),
+        ('GRID', (0, 0), (-1, -1), 0.3, RULE),
         ('TOPPADDING', (0, 0), (-1, -1), 2),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
     ]))
@@ -300,10 +306,10 @@ def generate_summary_pdf(store, return_id: str, output_path: str) -> str:
     ro_data = [["34", "Refund" if refund_or_owed >= 0 else "Amount owed", f"${abs(refund_or_owed):,.2f}"]]
     t = Table(ro_data, colWidths=[0.6*inch, 3.9*inch, 1.5*inch])
     t.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, -1), HexColor('#e9ecef')),
+        ('BACKGROUND', (0, 0), (-1, -1), FILL),
         ('FONTNAME', (0, 0), (-1, -1), 'Helvetica-Bold'),
         ('FONTSIZE', (0, 0), (-1, -1), 9),
-        ('GRID', (0, 0), (-1, -1), 0.5, HexColor('#dee2e6')),
+        ('GRID', (0, 0), (-1, -1), 0.5, RULE),
         ('TOPPADDING', (0, 0), (-1, -1), 3),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
     ]))

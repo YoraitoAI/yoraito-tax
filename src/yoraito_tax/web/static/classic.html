@@ -6,15 +6,16 @@
 <title>yoraito-tax — Tax Preparation</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f7; color: #1a1a2e; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #FAF8F3; color: #10192E; }
   .container { max-width: 1000px; margin: 0 auto; padding: 20px; }
   header { text-align: center; margin-bottom: 30px; }
-  header h1 { font-size: 2rem; color: #1a1a2e; }
+  header h1 { font-size: 2rem; color: #10192E; }
+  header h1 img { height: 48px; width: auto; }
   .subtitle { color: #666; margin-top: 5px; }
   .card { background: white; border-radius: 12px; padding: 20px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
-  .card h3 { color: #4361ee; margin-bottom: 15px; }
-  .btn { background: #4361ee; color: white; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; margin: 5px; }
-  .btn:hover { background: #3a56d4; }
+  .card h3 { color: #10192E; margin-bottom: 15px; }
+  .btn { background: #10192E; color: white; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; margin: 5px; }
+  .btn:hover { background: #24304A; }
   .btn:disabled { opacity: 0.5; cursor: not-allowed; }
   .btn-secondary { background: #6c757d; }
   .btn-success { background: #28a745; }
@@ -24,18 +25,18 @@
   th { background: #f0f0f0; }
   .form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
   .result { background: #f8f9fa; border-radius: 8px; padding: 15px; margin-top: 10px; }
-  .result h4 { color: #4361ee; margin-bottom: 10px; }
+  .result h4 { color: #91681D; margin-bottom: 10px; }
   .result-line { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #eee; }
   .result-line:last-child { border-bottom: none; font-weight: bold; }
   .loading { text-align: center; padding: 20px; display: none; }
-  .spinner { border: 4px solid #f3f3f3; border-top: 4px solid #4361ee; border-radius: 50%; width: 30px; height: 30px; animation: spin 1s linear infinite; margin: 0 auto 10px; }
+  .spinner { border: 4px solid #f3f3f3; border-top: 4px solid #D9A441; border-radius: 50%; width: 30px; height: 30px; animation: spin 1s linear infinite; margin: 0 auto 10px; }
   @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
   .status { padding: 10px; border-radius: 6px; margin: 10px 0; }
   .status.success { background: #d4edda; color: #155724; }
   .status.error { background: #f8d7da; color: #721c24; }
   .status.info { background: #e7f3ff; color: #004085; }
   .upload-area { border: 2px dashed #ccc; border-radius: 12px; padding: 30px; text-align: center; margin: 15px 0; }
-  .upload-area:hover { border-color: #4361ee; }
+  .upload-area:hover { border-color: #D9A441; }
   .doc-list { margin-top: 10px; }
   .doc-item { padding: 8px; background: #f0f0f0; border-radius: 6px; margin: 5px 0; display: flex; justify-content: space-between; }
 </style>
@@ -43,7 +44,7 @@
 <body>
 <div class="container">
   <header>
-    <h1>yoraito-tax</h1>
+    <h1><img src="/static/tax-lockup-ink-transparent.svg" alt="yoraito tax"></h1>
     <p class="subtitle">US Tax Preparation (Form 1040) — Free, Local, AI-Powered</p>
   </header>
 
