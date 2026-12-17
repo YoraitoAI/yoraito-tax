@@ -6,7 +6,7 @@
 <title>yoraito-tax</title>
 <style>
   /* Yoraito Labs lockups v2: ink #10192E, paper #FAF8F3, gold #D9A441. Buttons are ink (gold is 2:1 on paper);
-     gold marks the selection and focus. */
+     gold marks the selection. */
   :root { --ink: #10192E; --muted: #5A6274; --line: #E3DED2; --bg: #FAF8F3; --card: #fff; --accent: #10192E;
           --accent-soft: #F5ECD9; --gold: #D9A441; --warn: #9a5b00; --warn-soft: #fff3df; --bad: #a12b2b; --good: #1d6b3a; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -16,7 +16,8 @@
   aside { background: var(--card); border-right: 1px solid var(--line); padding: 18px 14px; }
   aside h1 { font-size: 17px; letter-spacing: .2px; margin-bottom: 2px; }
   aside h1 .lockup { display: block; height: 30px; width: auto; margin: 0 0 4px -5px; }
-  .btn:focus-visible, .ret:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  /* Focus in ink: gold is 2:1 on paper, under the 3:1 a focus ring needs. */
+  .btn:focus-visible, .ret:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   aside .sub { color: var(--muted); font-size: 12px; margin-bottom: 16px; }
   aside .sub a { color: var(--ink); }
   .btn { background: var(--accent); color: #fff; border: 0; border-radius: 7px; padding: 8px 13px; }
