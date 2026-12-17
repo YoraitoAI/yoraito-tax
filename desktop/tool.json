@@ -2,7 +2,7 @@
   "name": "Yoraito Tax",
   "id": "tax",
   "appId": "ai.yoraito.tax",
-  "version": "0.1.0-alpha.5",
+  "version": "0.1.0-alpha.6",
   "description": "Local US individual tax preparation with an evidence trail.",
   "mcp": {
     "name": "yoraito-tax-mcp",

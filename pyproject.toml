@@ -1,6 +1,6 @@
 [project]
 name = "yoraito-tax"
-version = "0.1.0a5"
+version = "0.1.0a6"
 description = "Open-source US individual tax preparation (Form 1040). Like TurboTax but free, local, and AI-powered."
 readme = "README.md"
 requires-python = ">=3.11"
