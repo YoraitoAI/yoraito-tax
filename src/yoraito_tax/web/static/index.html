@@ -5,22 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>yoraito-tax</title>
 <style>
-  :root { --ink: #14212b; --muted: #5b6b77; --line: #dfe5ea; --bg: #f4f6f8; --card: #fff; --accent: #0f6e6e;
-          --accent-soft: #e3f1f0; --warn: #9a5b00; --warn-soft: #fff3df; --bad: #a12b2b; --good: #1d6b3a; }
+  /* Yoraito Labs lockups v2: ink #10192E, paper #FAF8F3, gold #D9A441. Buttons are ink (gold is 2:1 on paper);
+     gold marks the selection and focus. */
+  :root { --ink: #10192E; --muted: #5A6274; --line: #E3DED2; --bg: #FAF8F3; --card: #fff; --accent: #10192E;
+          --accent-soft: #F5ECD9; --gold: #D9A441; --warn: #9a5b00; --warn-soft: #fff3df; --bad: #a12b2b; --good: #1d6b3a; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
   button { font: inherit; cursor: pointer; }
   .app { display: grid; grid-template-columns: 290px minmax(0, 1fr); min-height: 100vh; }
   aside { background: var(--card); border-right: 1px solid var(--line); padding: 18px 14px; }
   aside h1 { font-size: 17px; letter-spacing: .2px; margin-bottom: 2px; }
+  aside h1 .lockup { display: block; height: 30px; width: auto; margin: 0 0 4px -5px; }
+  .btn:focus-visible, .ret:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   aside .sub { color: var(--muted); font-size: 12px; margin-bottom: 16px; }
+  aside .sub a { color: var(--ink); }
   .btn { background: var(--accent); color: #fff; border: 0; border-radius: 7px; padding: 8px 13px; }
   .btn.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
   .btn.small { padding: 4px 9px; font-size: 12.5px; }
   .returns { margin-top: 14px; display: flex; flex-direction: column; gap: 4px; }
   .ret { text-align: left; background: none; border: 1px solid transparent; border-radius: 8px; padding: 9px 10px; }
   .ret:hover { background: var(--bg); }
-  .ret.on { background: var(--accent-soft); border-color: #b9dcda; }
+  .ret.on { background: var(--accent-soft); border-color: #E2C98F; }
   .ret b { display: block; font-weight: 600; }
   .ret span { color: var(--muted); font-size: 12px; }
   .chip { display: inline-block; font-size: 11.5px; border-radius: 99px; padding: 1px 8px; margin-left: 4px; }
@@ -78,7 +83,7 @@
 <body>
 <div class="app">
   <aside>
-    <h1>yoraito-tax</h1>
+    <h1><img class="lockup" src="/static/tax-lockup-ink-transparent.svg" alt="yoraito tax"></h1>
     <div class="sub">US individual returns, on this computer. <a href="/classic">Classic page</a></div>
     <button class="btn" id="new-return">New return</button>
     <button class="btn ghost" id="all-clients">All clients</button>
