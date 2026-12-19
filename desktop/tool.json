@@ -38,6 +38,10 @@
       [
         "src/yoraito_tax/web/static",
         "yoraito_tax/web/static"
+      ],
+      [
+        "src/yoraito_tax/data",
+        "yoraito_tax/data"
       ]
     ],
     "hiddenImports": [
