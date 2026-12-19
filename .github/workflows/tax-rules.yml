@@ -1,0 +1,77 @@
+name: Tax rules
+
+# Every week, look on irs.gov for the next tax year's revenue procedures (the inflation adjustments in October or
+# November, the HSA limits in the spring). When they are out and the figures read cleanly, open a pull request with
+# src/yoraito_tax/data/tax_years/<year>.json and a report of where each figure came from. A person reviews the
+# report, fills anything marked "carried forward", and merges; nothing reaches a return before that.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"   # Mondays 06:17 UTC
+  workflow_dispatch:
+    inputs:
+      year:
+        description: "Tax year to build (blank: the newest the IRS could have published)"
+        required: false
+      force:
+        description: "Rebuild the year even if its data file exists (after the IRS corrects a document)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: tax-rules
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: uv sync --frozen
+      - name: Read the IRS revenue procedures
+        id: build
+        run: |
+          set +e
+          args=(tax-data --update ${{ inputs.year }} --write --report "$RUNNER_TEMP/report.md")
+          if [ "${{ inputs.force }}" = "true" ]; then args+=(--force); fi
+          uv run --frozen --no-sync yoraito-tax "${args[@]}" | tee "$RUNNER_TEMP/out.txt"
+          code=${PIPESTATUS[0]}
+          [ -f "$RUNNER_TEMP/report.md" ] && cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+          # 2 = the figures were read but do not add up: fail loudly so someone looks, write nothing.
+          exit $code
+      - name: Open a pull request
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file=$(git status --porcelain -- src/yoraito_tax/data/tax_years | awk '{print $2}' | head -1)
+          if [ -z "$file" ]; then echo "No new tax year: nothing to do."; exit 0; fi
+          year=$(basename "$file" .json)
+          branch="tax-rules/$year"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "$branch already has a pull request waiting for review."; exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add "$file"
+          git commit -m "data: tax year $year figures from the IRS revenue procedures"
+          git push origin "$branch"
+          {
+            echo "Built by the weekly **Tax rules** workflow. Review before merging:"
+            echo
+            echo "- figures under **Carried forward** are last year's and must be checked or entered"
+            echo "  (\`yoraito-tax tax-data --update $year --force --write --set KEY=JSON\`);"
+            echo "- figures under **Changes worth a look** moved in an unusual direction or by more than 10%."
+            echo
+            cat "$RUNNER_TEMP/report.md"
+          } > "$RUNNER_TEMP/body.md"
+          gh pr create --title "Tax year $year figures" --body-file "$RUNNER_TEMP/body.md" --base main --head "$branch"

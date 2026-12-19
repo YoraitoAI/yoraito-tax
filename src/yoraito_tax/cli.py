@@ -154,6 +154,15 @@ def main(argv=None):
     td.add_argument("--check-updates", action="store_true", help="Check if tax data needs updating")
     td.add_argument("--validate", type=int, help="Validate tax data for a year")
     td.add_argument("--instructions", action="store_true", help="Show update instructions")
+    td.add_argument("--update", type=int, nargs="?", const=0, metavar="YEAR",
+                    help="Find the IRS revenue procedures for YEAR (default: the newest year published) and build its figures")
+    td.add_argument("--write", action="store_true", help="With --update: save data/tax_years/YEAR.json if nothing blocks it")
+    td.add_argument("--force", action="store_true", help="With --update: rebuild a year that is already a data file")
+    td.add_argument("--inflation-url", help="With --update: the inflation revenue procedure PDF, instead of searching irs.gov")
+    td.add_argument("--hsa-url", help="With --update: the HSA revenue procedure PDF, instead of searching irs.gov")
+    td.add_argument("--set", action="append", default=[], metavar="KEY=JSON",
+                    help="With --update: a figure no source here covers, e.g. social_security_wage_base=192300")
+    td.add_argument("--report", metavar="PATH", help="With --update: also write the report as Markdown to PATH")
 
     # Sending returns where the firm works
     send = sub.add_parser("send", help="Send returns' IRS forms and tax software files to a folder or Karbon")
@@ -655,7 +664,25 @@ def main(argv=None):
             print(json.dumps(result, indent=2))
 
     elif args.cmd == "tax-data":
-        if args.check_updates:
+        if args.update is not None:
+            from . import rules_update
+            overrides = {}
+            for pair in args.set:
+                key, _, value = pair.partition("=")
+                if not key or not value:
+                    print(f"Error: --set wants KEY=JSON, got {pair!r}")
+                    sys.exit(1)
+                overrides[key] = json.loads(value)
+            result = rules_update.update(args.update or None, write=args.write, force=args.force,
+                                         inflation_url=args.inflation_url, hsa_url=args.hsa_url, overrides=overrides)
+            if "markdown" in result:
+                print(result["markdown"])
+                if args.report:
+                    Path(args.report).write_text(result["markdown"], encoding="utf-8")
+            print(f"status: {result['status']}" + (f" ({result['message']})" if result.get("message") else "")
+                  + (f", written to {result['path']}" if result.get("path") else ""))
+            sys.exit(2 if result["status"] == "problems" else 0)
+        elif args.check_updates:
             result = check_for_updates()
             print(json.dumps(result, indent=2))
         elif args.validate:

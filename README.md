@@ -32,7 +32,11 @@ reviewed against the source documents and the IRS instructions before it is used
 - **No state forms.** State tax is calculated, but part-year and non-resident returns are not
   handled.
 - **Tax years:** 2025 is complete. 2026 uses the federal 2026 tables; state figures carry over from
-  2025 and are marked as estimates.
+  2025 and are marked as estimates. 2027 federal figures (Rev. Proc. 2026-35) are in for planning;
+  IRS forms are filled for 2025 only.
+- **New tax years:** `yoraito-tax tax-data --update --write` reads the next year's figures from the IRS
+  revenue procedures and writes them with a report of where each came from; a weekly workflow opens a
+  pull request when the IRS publishes. See `src/yoraito_tax/rules_update.py`.
 - **Not handled:** business returns (1065, 1120, 1120-S), amended returns, the foreign tax credit and
   depreciation schedules (Form 4562).
 

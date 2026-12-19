@@ -335,7 +335,7 @@ def check_for_updates() -> dict:
 def load_tax_data_from_file(path: str) -> dict:
     """Load tax data for a year from a JSON file with the same keys as TAX_YEAR_DATA (filing-status keys are
     strings; EITC child counts may be strings and are turned into numbers)."""
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = json.load(f)
     year = data.get("year")
     if year:
@@ -362,6 +362,13 @@ def get_update_instructions() -> str:
     return """
 To add a tax year:
 
+Automatically: yoraito-tax tax-data --update [YEAR] --write finds the IRS revenue procedures for YEAR on irs.gov,
+reads the figures, checks them and writes src/yoraito_tax/data/tax_years/YEAR.json with a report of where each figure
+came from (the Tax rules workflow runs it every week and opens a pull request). Enter what it marks "carried forward"
+with --set KEY=JSON (for example social_security_wage_base=192300), then review and merge.
+
+By hand:
+
 1. Copy the latest year's entry in TAX_YEAR_DATA (src/yoraito_tax/tax_data.py) and change the year.
 2. Fill it from the IRS revenue procedure for that year's inflation adjustments (published each October or
    November, https://www.irs.gov/newsroom/irs-provides-tax-inflation-adjustments): rate tables and the tax at
@@ -374,3 +381,23 @@ To add a tax year:
 
 State tax data: state revenue departments (see state_tax.py).
 """
+
+
+# Years added as data: data/tax_years/<year>.json, written by rules_update from the IRS revenue procedures and merged
+# after review. A year already in TAX_YEAR_DATA above keeps its hand-checked table.
+YEARS_DIR = Path(__file__).parent / "data" / "tax_years"
+FILE_YEARS: set[int] = set()
+
+
+def _load_year_files() -> None:
+    for path in sorted(YEARS_DIR.glob("*.json")) if YEARS_DIR.is_dir() else []:
+        if not path.stem.isdigit() or int(path.stem) in TAX_YEAR_DATA:
+            continue
+        data = load_tax_data_from_file(str(path))
+        if data.get("year") != int(path.stem):
+            TAX_YEAR_DATA.pop(data.get("year"), None)
+            raise ValueError(f"{path.name} holds the figures for {data.get('year')}, not {path.stem}")
+        FILE_YEARS.add(int(path.stem))
+
+
+_load_year_files()
