@@ -9,8 +9,10 @@ form adds up as printed.
 
 `fill_1040()` writes the lines and the taxpayer's details into the IRS fillable PDF for the tax year, bundled in
 data/irs/. Its field names come from the IRS file itself: the 2025 map was made by matching each field's position to
-the line printed beside it. A year without a bundled form (the IRS publishes the final 2026 form in December 2026) gets
-an error from `fill_1040()`; `report.generate_1040_pdf` then falls back to the summary layout.
+the line printed beside it; the 2026 map the same way (it adds lines 12f, 24a-24c and 32a-32c and swaps 13a and 13b).
+Schedules are carried to a new year by form_carry (data/irs/field_map_<year>.json). A year without a bundled form, or
+a return needing a schedule not yet mapped for its year, gets an error from `fill_1040()`;
+`report.generate_1040_pdf` then falls back to the summary layout.
 """
 
 from __future__ import annotations
@@ -75,6 +77,55 @@ DEPENDENT_FIELDS = {2025: [
      "credit": _DEP + f"Row7[0].Dependent{i + 1}[0].c1_{28 + i}[0]"}       # /1 child tax credit, /2 other dependents
     for i in range(4)
 ]}
+
+# 2026 Form 1040: lines 12f, 24a-24c and 32a-32c are new and 13a/13b swapped places (13a is Schedule 1-A, 13b QBI).
+# Matched by line number with form_carry and checked on a rendered fill (field names written into every box).
+LINE_FIELDS[2026] = {
+    "1a": _P1 + "f1_47[0]", "1b": _P1 + "f1_48[0]", "1c": _P1 + "f1_49[0]", "1d": _P1 + "f1_50[0]",
+    "1e": _P1 + "f1_51[0]", "1f": _P1 + "f1_52[0]", "1g": _P1 + "f1_53[0]", "1h": _P1 + "f1_55[0]",
+    "1z": _P1 + "f1_57[0]", "2a": _P1 + "f1_58[0]", "2b": _P1 + "f1_59[0]", "3a": _P1 + "f1_60[0]",
+    "3b": _P1 + "f1_61[0]", "4a": _P1 + "f1_62[0]", "4b": _P1 + "f1_63[0]", "5a": _P1 + "f1_65[0]",
+    "5b": _P1 + "f1_66[0]", "6a": _P1 + "f1_68[0]", "6b": _P1 + "f1_69[0]", "7a": _P1 + "f1_70[0]",
+    "8": _P1 + "f1_72[0]", "9": _P1 + "f1_73[0]", "10": _P1 + "f1_74[0]", "11a": _P1 + "f1_75[0]",
+    "11b": _P2 + "f2_01[0]", "12e": _P2 + "f2_02[0]", "12f": _P2 + "f2_03[0]", "13a": _P2 + "f2_04[0]",
+    "13b": _P2 + "f2_05[0]", "14": _P2 + "f2_06[0]", "15": _P2 + "f2_07[0]", "16": _P2 + "f2_09[0]",
+    "17": _P2 + "f2_10[0]", "18": _P2 + "f2_11[0]", "19": _P2 + "f2_12[0]", "20": _P2 + "f2_13[0]",
+    "21": _P2 + "f2_14[0]", "22": _P2 + "f2_15[0]", "23": _P2 + "f2_16[0]", "24a": _P2 + "f2_17[0]",
+    "24b": _P2 + "f2_18[0]", "24c": _P2 + "f2_19[0]", "25a": _P2 + "Line25_ReadOrder[0].f2_20[0]",
+    "25b": _P2 + "f2_21[0]", "25c": _P2 + "f2_22[0]", "25d": _P2 + "f2_23[0]", "26": _P2 + "f2_24[0]",
+    "27a": _P2 + "f2_26[0]", "28": _P2 + "f2_27[0]", "29": _P2 + "f2_28[0]", "30": _P2 + "f2_29[0]",
+    "31": _P2 + "Line31-32_ReadOrder[0].f2_30[0]", "32a": _P2 + "Line31-32_ReadOrder[0].f2_31[0]",
+    "32b": _P2 + "f2_32[0]", "32c": _P2 + "f2_33[0]", "33": _P2 + "f2_34[0]", "34": _P2 + "f2_35[0]",
+    "35a": _P2 + "f2_36[0]", "36": _P2 + "f2_39[0]", "37": _P2 + "f2_40[0]", "38": _P2 + "f2_41[0]",
+}
+HEADER_FIELDS[2026] = {
+    "first_name": _P1 + "f1_14[0]", "last_name": _P1 + "f1_15[0]", "ssn": _P1 + "f1_16[0]",
+    "spouse_first_name": _P1 + "f1_17[0]", "spouse_last_name": _P1 + "f1_18[0]", "spouse_ssn": _P1 + "f1_19[0]",
+    "address": _P1 + "Address_ReadOrder[0].f1_20[0]", "apt": _P1 + "Address_ReadOrder[0].f1_21[0]",
+    "city": _P1 + "Address_ReadOrder[0].f1_22[0]", "state": _P1 + "Address_ReadOrder[0].f1_23[0]",
+    "zip": _P1 + "Address_ReadOrder[0].f1_24[0]", "foreign_country": _P1 + "Address_ReadOrder[0].f1_25[0]",
+    "foreign_province": _P1 + "Address_ReadOrder[0].f1_26[0]",
+    "foreign_postal_code": _P1 + "Address_ReadOrder[0].f1_27[0]", "hoh_qss_child_name": _P1 + "f1_29[0]",
+    "spouse_occupation": _P2 + "f2_47[0]", "phone": _P2 + "f2_49[0]", "email": _P2 + "f2_50[0]",
+    "mfs_spouse_name": _P1 + "f1_28[0]", "occupation": _P2 + "f2_45[0]",
+}
+CHECKBOXES[2026] = {
+    "filing_status_1_3": _P1 + "c1_8[0]", "you_dependent": _P2 + "c2_1[0]", "spouse_dependent": _P2 + "c2_2[0]",
+    "born_before": _P2 + "c2_5[0]", "blind": _P2 + "c2_6[0]", "spouse_born_before": _P2 + "c2_7[0]",
+    "spouse_blind": _P2 + "c2_8[0]", "more_than_four_dependents": _P1 + "Dependents_ReadOrder[0].c1_13[0]",
+    "filing_status_4_5": _P1 + "HOH-QSS_ReadOrder[0].c1_8[0]", "digital_assets": _P1 + "c1_10[0]",
+}
+FORM_FILES[2026] = "f1040_2026.pdf"
+DEPENDENT_FIELDS[2026] = [
+    {"first_name": _DEP + f"Row1[0].f1_{31 + i}[0]", "last_name": _DEP + f"Row2[0].f1_{35 + i}[0]",
+     "ssn": _DEP + f"Row3[0].f1_{39 + i}[0]", "relationship": _DEP + f"Row4[0].f1_{43 + i}[0]",
+     "lived_with_you": _DEP + f"Row5[0].Dependent{i + 1}[0].c1_{14 + 2 * i}[0]",
+     "in_us": _DEP + f"Row5[0].Dependent{i + 1}[0].c1_{15 + 2 * i}[0]",
+     "student": _DEP + f"Row6[0].Dependent{i + 1}[0].c1_{22 + 2 * i}[0]",
+     "disabled": _DEP + f"Row6[0].Dependent{i + 1}[0].c1_{23 + 2 * i}[0]",
+     "credit": _DEP + f"Row7[0].Dependent{i + 1}[0].c1_{30 + i}[0]"}
+    for i in range(4)
+]
 
 # Schedules 1, 2 and 3 (2025): the IRS file, the root of its field names, line -> field, and the header fields.
 # Attachment sequence: Schedules 1 (01), 1-A (1A), 2, 3 (02, 03), A (07), B (08), C (09), SE (17)
@@ -267,6 +318,33 @@ SCHEDULE_FIELDS = {
 }
 
 # Where an income item goes. Anything else is Schedule 1 "other income" (line 8z) and so line 8.
+def _load_carried_maps() -> None:
+    """Schedules carried to a later year by form_carry (data/irs/field_map_<year>.json): the 2025 map with each field
+    renamed to the new year's, without the lines the IRS removed. Only forms whose every field matched are in the file."""
+    import json
+    for path in sorted(IRS_DIR.glob("field_map_*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        year, base = int(data["year"]), int(data["base_year"])
+        for kind, carried in data.get("forms", {}).items():
+            if kind not in SCHEDULE_FIELDS or year in SCHEDULE_FIELDS[kind] or not (IRS_DIR / carried["file"]).is_file():
+                continue
+            renames, dropped = carried["renames"], set(carried.get("dropped", ()))
+
+            def rename(obj, renames=renames):
+                if isinstance(obj, str):
+                    return renames.get(obj, obj)
+                if isinstance(obj, dict):       # a line that no longer exists is left out
+                    return {k: rename(v, renames) for k, v in obj.items() if not (isinstance(v, str) and v in dropped)}
+                if isinstance(obj, list):
+                    return [rename(v, renames) for v in obj]
+                return obj
+
+            SCHEDULE_FIELDS[kind][year] = rename(SCHEDULE_FIELDS[kind][base])
+            SCHEDULE_FILES[kind][year] = carried["file"]
+
+
+_load_carried_maps()
+
 ITEM_LINES = {"wages": "1a", "interest": "2b", "dividends": "3b", "qualified_dividends": "3a",
               "retirement": "4b", "pension": "5b", "social_security": "6b", "capital_gains": "7a",
               "tax_exempt_interest": "2a"}
@@ -1253,7 +1331,12 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
     and 31 are the totals of Schedules 1, 2 and 3, so the 1040 and its schedules always agree.
     """
     document_types = document_types or {}
-    f = _Lines(keep=("9", "11a", "11b", "15", "24", "33"))
+    # The 2026 form adds lines 12f (charitable deduction for non-itemizers), 24b-24c (Form 1062) and 32b-32c
+    # (Schedule 3-A), and swaps 13a and 13b (13a is Schedule 1-A, 13b the QBI deduction).
+    new_layout = (result.get("tax_year") or 2025) >= 2026
+    total_tax_line, refundable_line = ("24c", "32c") if new_layout else ("24", "32")
+    qbi_line, s1a_line = ("13b", "13a") if new_layout else ("13a", "13b")
+    f = _Lines(keep=("9", "11a", "11b", "15", total_tax_line, "33"))
     to_complete: list[str] = []
     sc = schedule_c(result, income_items)
     sse = schedule_se(result, sc["lines"].get("31", {}).get("amount", 0) if sc else 0, result.get("tax_year"))
@@ -1296,21 +1379,31 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
     f.put("11b", f("11a"), "Line 11a", rounded=True)
 
     sa, s1a = schedule_a(result, f("11b")), schedule_1a_form(result, f("11b"))
-    if sa is not None:
+    if sa is not None and new_layout:
+        # the Schedule A lines here follow the 2025 form; the 2026 form adds the 0.5% charitable floor and the § 68
+        # limitation, so line 12e is the calculator's figure
+        f.put("12e", result.get("itemized_deduction", 0), "Schedule A (itemized deductions after the 2026 limits)")
+    elif sa is not None:
         f.put("12e", total(sa, "17"), "Schedule A, line 17", rounded=True)
     else:
         f.put("12e", result.get("standard_deduction", 0), "Standard deduction (1040 instructions, line 12)")
+    if new_layout and result.get("nonitemizer_charitable"):
+        f.put("12f", result["nonitemizer_charitable"], "Cash gifts to charity, up to $1,000 ($2,000 joint)")
+        to_complete.append("Line 12f: only cash gifts to qualifying charities count (not donor-advised funds or "
+                           "supporting organizations); check the receipts.")
     if s1a is not None:
-        f.put("13b", total(s1a, "38"), "Schedule 1-A, line 38", rounded=True)
-    f8995 = form_8995(result, sc, s1, max(0, f("11b") - f("12e") - f("13b")))
+        f.put(s1a_line, total(s1a, "38"), "Schedule 1-A, line 44" if new_layout else "Schedule 1-A, line 38",
+              rounded=True)
+    f8995 = form_8995(result, sc, s1, max(0, f("11b") - f("12e") - f("12f") - f(s1a_line)))
     if f8995 is not None and not f8995.get("skip"):
-        f.put("13a", total(f8995, "15"), "Form 8995, line 15", rounded=True)
+        f.put(qbi_line, total(f8995, "15"), "Form 8995, line 15", rounded=True)
     else:
-        f.put("13a", (result.get("qbi") or {}).get("deduction", 0), "Form 8995-A" if f8995 else "Form 8995, line 15")
+        f.put(qbi_line, (result.get("qbi") or {}).get("deduction", 0), "Form 8995-A" if f8995 else "Form 8995, line 15")
         if f8995 is not None:
             to_complete.extend(f8995["to_complete"])
             f8995 = None
-    f.put("14", f("12e") + f("13a") + f("13b"), "Lines 12e, 13a and 13b", rounded=True)
+    f.put("14", f("12e") + f("12f") + f("13a") + f("13b"),
+          "Lines 12e, 12f, 13a and 13b" if new_layout else "Lines 12e, 13a and 13b", rounded=True)
     f.put("15", max(0, f("11b") - f("14")), "Line 11b minus line 14", rounded=True)
 
     worksheet = result.get("capital_gain_tax_worksheet")
@@ -1345,7 +1438,11 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
     f.put("21", f("19") + f("20"), "Lines 19 and 20", rounded=True)
     f.put("22", max(0, f("18") - f("21")), "Line 18 minus line 21", rounded=True)
     f.put("23", total(s2, "21"), "Schedule 2, line 21", rounded=True)
-    f.put("24", f("22") + f("23"), "Lines 22 and 23", rounded=True)
+    if new_layout:
+        f.put("24a", f("22") + f("23"), "Lines 22 and 23", rounded=True)
+        f.put("24c", f("24a") + f("24b"), "Lines 24a and 24b (no Form 1062 farmland installment)", rounded=True)
+    else:
+        f.put("24", f("22") + f("23"), "Lines 22 and 23", rounded=True)
 
     # Payments: withholding by the form that reported it, then estimated payments
     withheld = {"25a": [], "25b": [], "25c": []}
@@ -1372,13 +1469,24 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
     else:
         f.put("29", (credits.get("education") or {}).get("aotc_refundable", 0), "Form 8863, line 8")
     f.put("31", total(s3, "15"), "Schedule 3, line 15", rounded=True)
-    f.put("32", sum(f(l) for l in ("27a", "28", "29", "30", "31")), "Lines 27a, 28, 29, 30 and 31", rounded=True)
-    f.put("33", f("25d") + f("26") + f("32"), "Lines 25d, 26 and 32", rounded=True)
-    if f("33") > f("24"):
-        f.put("34", f("33") - f("24"), "Line 33 minus line 24", rounded=True)
+    refundable = sum(f(l) for l in ("27a", "28", "29", "30", "31"))
+    if new_layout:
+        f.put("32a", refundable, "Lines 27a, 28, 29, 30 and 31", rounded=True)
+        f.put("32c", f("32a") - f("32b"), "Line 32a minus line 32b (Schedule 3-A, line 8: 0 when eligible)",
+              rounded=True)
+        if any(f(l) for l in ("27a", "28", "29", "30")):
+            to_complete.append("Schedule 3-A: the 2026 return claims a refundable credit (line 27a, 28, 29 or 30). "
+                               "Complete Schedule 3-A; line 32b is 0 only if Part II shows you are eligible.")
+        to_complete.append("Page 1: answer the 2026 question on U.S. citizenship, nationality or work authorization "
+                           "(you, and your spouse on a joint return).")
+    else:
+        f.put("32", refundable, "Lines 27a, 28, 29, 30 and 31", rounded=True)
+    f.put("33", f("25d") + f("26") + f(refundable_line), f"Lines 25d, 26 and {refundable_line}", rounded=True)
+    if f("33") > f(total_tax_line):
+        f.put("34", f("33") - f(total_tax_line), f"Line 33 minus line {total_tax_line}", rounded=True)
         f.put("35a", f("34"), "Line 34 (all refunded; nothing applied to next year's estimated tax)", rounded=True)
-    elif f("24") > f("33"):
-        f.put("37", f("24") - f("33"), "Line 24 minus line 33", rounded=True)
+    elif f(total_tax_line) > f("33"):
+        f.put("37", f(total_tax_line) - f("33"), f"Line {total_tax_line} minus line 33", rounded=True)
 
     schedules = {s["form"]: s for s in (s1, s1a, s2, s3, sa, sb, sc, sd, s8949, se, sse, f8812, f8863, f8880, f8995,
                                          *tax_forms.values())
@@ -1387,13 +1495,20 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
         to_complete.extend(schedule["to_complete"])
     # The calculator's figures with cents, for the reviewer: the form's own arithmetic may differ by a dollar or two.
     unrounded = {"9": result.get("total_income"), "11a": result.get("agi"), "15": result.get("taxable_income"),
-                 "24": result.get("total_tax"), "33": result.get("total_payments")}
+                 total_tax_line: result.get("total_tax"), "33": result.get("total_payments")}
     return {"form": "1040", "tax_year": result.get("tax_year"), "filing_status": result.get("filing_status"),
             "lines": f.lines, "schedules": schedules, "unrounded": unrounded, "to_complete": to_complete}
 
 
 def available_years() -> list[int]:
     return sorted(y for y, name in FORM_FILES.items() if (IRS_DIR / name).exists())
+
+
+def season_year() -> int:
+    """The newest tax year the app can file in full: it has the year's figures and the IRS Form 1040 for it."""
+    from .tax_data import TAX_YEAR_DATA
+    years = [y for y in available_years() if y in TAX_YEAR_DATA]
+    return max(years) if years else min(FORM_FILES)
 
 
 def fill_1040(form: dict, header: dict | None, output_path: str) -> dict:

@@ -37,6 +37,11 @@ reviewed against the source documents and the IRS instructions before it is used
 - **New tax years:** `yoraito-tax tax-data --update --write` reads the next year's figures from the IRS
   revenue procedures and writes them with a report of where each came from; a weekly workflow opens a
   pull request when the IRS publishes. See `src/yoraito_tax/rules_update.py`.
+- **New IRS forms:** `yoraito-tax tax-data --carry-forms YEAR` carries each form's field map to the new
+  year's PDFs by printed line number and refuses any form whose wording changed (see
+  `src/yoraito_tax/form_carry.py`). 2026: Form 1040 (new layout, mapped by hand) and Schedules 1, 3, 8812,
+  B, D, SE and Forms 6251, 8863, 8880, 8960 are bundled. Schedules A, C, E, 1-A, 2 and Forms 8949, 8959,
+  8962, 8995 are not yet, so a 2026 return that needs one gets the summary PDF instead.
 - **Not handled:** business returns (1065, 1120, 1120-S), amended returns, the foreign tax credit and
   depreciation schedules (Form 4562).
 

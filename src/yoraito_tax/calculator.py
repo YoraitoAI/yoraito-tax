@@ -688,11 +688,12 @@ def calculate_full_return(
 
     calculations.append({"line": "12", "description": "Standard/Itemized deduction", "amount": deduction_amount})
 
-    # Schedule 1-A (line 13b): tips, overtime, car loan interest, seniors; taken with either deduction
+    # Schedule 1-A (line 13b; 13a from 2026): tips, overtime, car loan interest, seniors; taken with either deduction
     seniors = int(age_65_plus) + (int(spouse_65_plus) if filing_status == "married_filing_jointly" else 0)
     schedule_1a_result = schedule_1a(qualified_tips, qualified_overtime, car_loan_interest, seniors, agi, filing_status, tax_year)
     if schedule_1a_result["total"] > 0:
-        calculations.append({"line": "13b", "description": "Schedule 1-A deductions", "amount": schedule_1a_result["total"]})
+        calculations.append({"line": "13a" if tax_year >= 2026 else "13b", "description": "Schedule 1-A deductions",
+                             "amount": schedule_1a_result["total"]})
 
     # P.L. 119-21 § 170(p), from 2026: a return that does not itemize deducts cash gifts to charity, up to $1,000
     # ($2,000 joint), on Form 1040 line 12f.
