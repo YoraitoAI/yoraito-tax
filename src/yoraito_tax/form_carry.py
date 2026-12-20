@@ -267,3 +267,61 @@ def report_text(result: dict) -> str:
         if len(reasons) > 12:
             lines.append(f"             ... and {len(reasons) - 12} more")
     return "\n".join(lines)
+
+
+IRS_PDF_URL = "https://www.irs.gov/pub/irs-pdf/{name}.pdf"
+
+
+def fetch_forms(year: int, fetch=None, irs_dir: Path | None = None) -> dict:
+    """Download from irs.gov each form the app maps but has not bundled for `year`, keep the ones that are that year's
+    edition and carry cleanly, and rewrite field_map_<year>.json. irs.gov serves the current edition at a fixed address,
+    so a form still on last year's edition (or published only as a draft) is left out until the final one appears.
+    Returns the carry result plus "added": the PDFs kept."""
+    import tempfile
+    import urllib.request
+
+    from . import forms
+
+    def default_fetch(url: str) -> bytes:
+        req = urllib.request.Request(url, headers={"User-Agent": "yoraito-tax form updater"})
+        with urllib.request.urlopen(req, timeout=60) as response:
+            return response.read()
+
+    fetch = fetch or default_fetch
+    irs_dir = Path(irs_dir or IRS_DIR)
+    added: list[str] = []
+    why_not: dict[str, str] = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        for kind, spec in base_maps().items():
+            bundled = year in (forms.FORM_FILES if kind == "form_1040" else forms.SCHEDULE_FILES.get(kind, {}))
+            name = new_file_name(spec["file"], year)
+            if bundled or (irs_dir / name).is_file():
+                continue
+            url = IRS_PDF_URL.format(name=spec["file"].replace(f"_{BASE_YEAR}.pdf", ""))
+            try:
+                data = fetch(url)
+            except OSError as error:
+                why_not[kind] = f"could not download {url}: {error}"
+                continue
+            if not data.startswith(b"%PDF"):
+                why_not[kind] = f"{url} is not a PDF"
+                continue
+            (tmp_dir / name).write_bytes(data)
+            printed = _printed_year(tmp_dir / name)
+            if printed == year:
+                (irs_dir / name).write_bytes(data)
+                added.append(name)
+            else:
+                why_not[kind] = f"irs.gov still serves the {printed} edition (not yet {year})"
+    result = carry(year, irs_dir=irs_dir)
+    for kind, reason in why_not.items():
+        if kind in result["skipped"]:
+            result["skipped"][kind] = [reason]
+    kept = {spec["file"] for spec in result["forms"].values()}
+    for name in list(added):
+        if name not in kept:            # the right edition, but its lines changed: it needs a hand map in forms.py
+            (irs_dir / name).unlink()
+            added.remove(name)
+    result["added"] = added
+    return result

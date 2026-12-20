@@ -167,6 +167,9 @@ def main(argv=None):
                     help="Carry the IRS form field maps to YEAR's PDFs (put them in data/irs as <form>_YEAR.pdf, "
                          "or in --forms-dir) and write data/irs/field_map_YEAR.json")
     td.add_argument("--forms-dir", metavar="DIR", help="With --carry-forms: where the PDFs are (default data/irs)")
+    td.add_argument("--fetch-forms", type=int, metavar="YEAR",
+                    help="Download from irs.gov the forms not yet bundled for YEAR and keep those that are YEAR's "
+                         "edition and carry cleanly")
 
     # Sending returns where the firm works
     send = sub.add_parser("send", help="Send returns' IRS forms and tax software files to a folder or Karbon")
@@ -668,6 +671,12 @@ def main(argv=None):
             print(json.dumps(result, indent=2))
 
     elif args.cmd == "tax-data":
+        if args.fetch_forms:
+            from . import form_carry
+            result = form_carry.fetch_forms(args.fetch_forms)
+            print(form_carry.report_text(result))
+            print("Added: " + (", ".join(result["added"]) or "none"))
+            return 0
         if args.carry_forms:
             from . import form_carry
             result = form_carry.carry(args.carry_forms, irs_dir=args.forms_dir, out_dir=form_carry.IRS_DIR)

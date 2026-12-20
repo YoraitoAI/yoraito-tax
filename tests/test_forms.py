@@ -741,3 +741,19 @@ def test_fill_the_2026_schedule_e(tmp_path):
     assert values[e + f["lines"]["3.A"]] == "18,000" and values[e + f["lines"]["26"]] == "12,000"
     assert values[e + f["lines"]["28.A.k"]] == "5,000" and values[e + f["lines"]["28.B.g"]] == "2,000"
     assert values[e + f["texts"]["28.A.name"]] == "Oak Partners" and values[e + f["lines"]["41"]] == "15,000"
+
+
+def test_fetch_forms_keeps_only_this_years_edition_that_carries(tmp_path, monkeypatch):
+    import shutil
+    from yoraito_tax import form_carry, forms
+    irs = tmp_path / "irs"
+    shutil.copytree(IRS_DIR, irs)
+    new_8960 = (irs / "f8960_2026.pdf").read_bytes()
+    (irs / "f8960_2026.pdf").unlink()                                 # as if the 2026 Form 8960 were not bundled yet
+    monkeypatch.setitem(forms.SCHEDULE_FILES, "form_8960", {2025: "f8960_2025.pdf"})
+    served = {"f8960": new_8960, "f8949": (IRS_DIR / "f8949_2025.pdf").read_bytes()}   # irs.gov: 8949 still 2025
+    result = form_carry.fetch_forms(2026, fetch=lambda url: served.get(url.rsplit("/", 1)[1][:-4], b"<html>"),
+                                    irs_dir=irs)
+    assert result["added"] == ["f8960_2026.pdf"] and (irs / "f8960_2026.pdf").is_file()
+    assert not (irs / "f8949_2026.pdf").exists() and "form_8960" in result["forms"]
+    assert result["skipped"]["form_8949"] == ["irs.gov still serves the 2025 edition (not yet 2026)"]

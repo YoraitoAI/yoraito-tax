@@ -75,3 +75,47 @@ jobs:
             cat "$RUNNER_TEMP/report.md"
           } > "$RUNNER_TEMP/body.md"
           gh pr create --title "Tax year $year figures" --body-file "$RUNNER_TEMP/body.md" --base main --head "$branch"
+
+  forms:
+    # The IRS forms for the tax year being filed: download any the app maps but has not bundled (irs.gov serves the
+    # current edition at a fixed address), keep those that are that year's edition and whose fields carry cleanly by
+    # printed line number, and open a pull request. A form whose lines changed is listed for a person to map.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: uv sync --frozen
+      - name: Fetch and carry the IRS forms
+        run: |
+          year="${{ inputs.year }}"
+          if [ -z "$year" ]; then
+            year=$(uv run --frozen --no-sync python -c "from yoraito_tax.forms import season_year; print(season_year())")
+          fi
+          echo "year=$year" >> "$GITHUB_ENV"
+          uv run --frozen --no-sync yoraito-tax tax-data --fetch-forms "$year" | tee "$RUNNER_TEMP/forms.txt"
+          cat "$RUNNER_TEMP/forms.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Open a pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! grep -q "^Added: f" "$RUNNER_TEMP/forms.txt"; then echo "No new forms: nothing to do."; exit 0; fi
+          branch="tax-forms/$year-$(date +%Y%m%d)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add src/yoraito_tax/data/irs
+          git commit -m "data: $year IRS forms carried from the 2025 maps"
+          git push origin "$branch"
+          {
+            echo "Built by the weekly **Tax rules** workflow. Each added form is the IRS's $year edition, and every"
+            echo "field the app uses matched by printed line number with unchanged wording. Fill a return and look at"
+            echo "the PDF before merging."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/forms.txt"
+            echo '```'
+          } > "$RUNNER_TEMP/body.md"
+          gh pr create --title "$year IRS forms" --body-file "$RUNNER_TEMP/body.md" --base main --head "$branch"
