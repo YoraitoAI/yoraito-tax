@@ -5,6 +5,7 @@ const $ = id => document.getElementById(id);
 // A document type as the form is named: w2 -> W-2, k1 -> K-1, 1099_int -> 1099-INT, ssa_1099 -> SSA-1099
 const kind = t => ({w2: "W-2", k1: "K-1"})[t] || String(t || "").toUpperCase().replace("_", "-");
 let current = null, tab = "documents", openDoc = null, openLine = null;
+let SEASON = 2026;   // the newest year the app can file in full; replaced from /api/health at start
 
 function toast(text) { const t = $("toast"); t.textContent = text; t.style.display = "block"; setTimeout(() => t.style.display = "none", 2600); }
 async function api(path, options) {
@@ -171,7 +172,7 @@ function ask() {
 }
 
 function exportTab() {
-  $("panel").innerHTML = `<p class="src">The IRS forms are the official 2025 PDFs, filled from this return. The evidence pack holds the documents, the filled forms and a hash-chained record of every line and its source, with a verifier.</p>
+  $("panel").innerHTML = `<p class="src">The IRS forms are the official ${current.tax_year} PDFs, filled from this return. The evidence pack holds the documents, the filled forms and a hash-chained record of every line and its source, with a verifier.</p>
     <div class="row-end" style="justify-content:flex-start"><button class="btn" id="pdf">IRS forms (PDF)</button><button class="btn ghost" id="pack">Evidence pack (ZIP)</button></div>
     <h4 style="margin:18px 0 4px">For your tax software</h4>
     <p class="src">Lacerte, ProConnect Tax, UltraTax CS, CCH Axcess Tax and Drake Tax take source documents as PDFs and sales as a spreadsheet; the input sheet lists every box with the screen it goes on in each.</p>
@@ -193,7 +194,7 @@ function exportTab() {
 function bulkPanel(html) { const p = $("bulk-result"); if (p) { p.innerHTML = html; p.scrollIntoView({block: "nearest"}); } }
 
 async function importClients(file) {
-  const fd = new FormData(); fd.append("file", file); fd.append("year", "2025");
+  const fd = new FormData(); fd.append("file", file); fd.append("year", String(SEASON));
   const r = await (await api("/api/bulk/clients/import", {method: "POST", body: fd})).json();
   await loadReturns(); await allClients();
   bulkPanel(`<h4>Client list: ${esc(file.name)}</h4>
@@ -206,12 +207,12 @@ async function importClients(file) {
 }
 
 async function importPriorYear(files) {
-  const fd = new FormData(); for (const f of files) fd.append("files", f); fd.append("year", "2025");
+  const fd = new FormData(); for (const f of files) fd.append("files", f); fd.append("year", String(SEASON));
   bulkPanel(`<h4>Reading ${files.length} return(s)…</h4>`);
   const r = await (await api("/api/bulk/prior-year", {method: "POST", body: fd})).json();
   await loadReturns(); await allClients();
   bulkPanel(`<h4>Last year's returns: ${r.results.length}</h4>
-    <p class="src">Each client is found by SSN or name, or created, with a 2025 return; their documents for this year are listed from last year's return.</p>
+    <p class="src">Each client is found by SSN or name, or created, with a ${SEASON} return; their documents for this year are listed from last year's return.</p>
     <table><thead><tr><th>File</th><th>Client</th><th>Filing status</th><th class="num">Expected</th><th class="num">Not yet received</th></tr></thead><tbody>
     ${r.results.map(x => x.status === "read"
       ? `<tr><td>${esc(x.file)}</td><td>${esc(x.name)} <span class="chip ok">${x.client === "created" ? "created" : "already a client"}</span></td><td>${esc(x.filing_status.replaceAll("_", " "))}</td><td class="num">${x.expected}</td><td class="num">${x.missing}</td></tr>`
@@ -219,7 +220,7 @@ async function importPriorYear(files) {
 }
 
 async function uploadMany(files) {
-  const fd = new FormData(); for (const f of files) fd.append("files", f); fd.append("year", "2025");
+  const fd = new FormData(); for (const f of files) fd.append("files", f); fd.append("year", String(SEASON));
   bulkPanel(`<h4>Reading ${files.length} file(s)…</h4>`);
   const r = await (await api("/api/bulk/upload", {method: "POST", body: fd})).json();
   const people = await (await api("/api/taxpayers")).json();
@@ -235,7 +236,7 @@ async function uploadMany(files) {
   document.querySelectorAll("[data-token]").forEach(s => s.onchange = async () => {
     if (!s.value) return;
     const done = await (await api("/api/bulk/assign", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({token: s.dataset.token, taxpayer_id: s.value, year: 2025, file: s.dataset.file})})).json();
+      body: JSON.stringify({token: s.dataset.token, taxpayer_id: s.value, year: SEASON, file: s.dataset.file})})).json();
     toast(`${done.file}: given to ${done.client}`); await loadReturns(); await allClients();
   });
 }
@@ -309,11 +310,11 @@ async function drivesPanel() {
       $("drive-result").scrollIntoView({block: "nearest"});
     } catch (e) { toast(e.message); b.disabled = false; b.textContent = "Sync now"; }
   });
-  $("drive-kind").onchange = () => $("drive-location").placeholder = $("drive-kind").value === "folder" ? "Folder" : "Folder path, e.g. Clients 2025";
+  $("drive-kind").onchange = () => $("drive-location").placeholder = $("drive-kind").value === "folder" ? "Folder" : `Folder path, e.g. Clients ${SEASON}`;
   $("drive-add").onclick = async () => {
     try {
       await api("/api/drives", {method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({kind: $("drive-kind").value, location: $("drive-location").value, year: 2025})});
+        body: JSON.stringify({kind: $("drive-kind").value, location: $("drive-location").value, year: SEASON})});
       toast("Folder connected"); await drivesPanel();
     } catch (e) { toast(e.message); }
   };
@@ -443,6 +444,9 @@ $("ai-form").onsubmit = async e => {
 };
 refreshAiStatus();
 
+api("/api/health").then(r => r.json()).then(h => {
+  if (h.season_year) { SEASON = h.season_year; if ($("nr-year")) $("nr-year").value = SEASON; }
+}).catch(() => {});
 loadReturns().catch(e => toast(e.message));
 if (new URLSearchParams(location.search).get("connected")) {     // back from OneDrive / Google Drive sign-in
   history.replaceState(null, "", "/"); allClients().then(() => toast("Signed in")).catch(e => toast(e.message));
