@@ -192,7 +192,8 @@ def _printed_year(path) -> int | None:
     from pypdf import PdfReader
 
     text = (PdfReader(str(path)).pages[0].extract_text() or "")[:800]
-    years = [int(y) for y in re.findall(r"\b(20[2-9]\d)\b", text)]
+    # Not \b: PDF text extraction can run the year into the next word ("Form 8949 2025Sales").
+    years = [int(y) for y in re.findall(r"(?<!\d)(20[2-9]\d)(?!\d)", text)]
     return max(years) if years else None
 
 
