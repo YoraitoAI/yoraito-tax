@@ -901,6 +901,10 @@ def calculate_full_return(
         "schedule_1a_inputs": {"qualified_tips": qualified_tips, "qualified_overtime": qualified_overtime,
                                "car_loan_interest": car_loan_interest, "you_65": age_65_plus,
                                "spouse_65": spouse_65_plus and filing_status == "married_filing_jointly"},
+        # Form 1040 page 2, lines 12a and 12d: the boxes behind the standard deduction's extra amounts
+        "line_12_boxes": {"born_before": age_65_plus, "blind": blind, "you_dependent": claimed_as_dependent,
+                          **({"spouse_born_before": spouse_65_plus, "spouse_blind": spouse_blind}
+                             if filing_status == "married_filing_jointly" else {})},
         "capital_gains": cap_gains,
         "capital_gain_tax_worksheet": capital_gain_worksheet,
         "qualified_dividends": qualified_dividends,

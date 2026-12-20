@@ -9,7 +9,7 @@ from pypdf import PdfReader
 from yoraito_tax.calculator import calculate_full_return
 from yoraito_tax.forms import (CHECKBOXES, DEPENDENT_FIELDS, FORM_FILES, HEADER_FIELDS, IRS_DIR, LINE_FIELDS,
                                SCHEDULE_FIELDS, SCHEDULE_FILES, SCHEDULE_ROOTS, dollars, fill_1040, form_1040,
-                               schedule_b)
+                               schedule_b, schedule_c)
 
 ITEMS = [
     {"type": "wages", "amount": 120000, "description": "Wages from Birchway Ltd", "source_doc_id": "d1"},
@@ -646,3 +646,64 @@ def test_schedules_carried_to_2026_leave_out_the_lines_the_irs_removed():
     assert "5b" not in SCHEDULE_FIELDS["schedule_3"][2026]["lines"]           # reserved: the § 25C credit ended
     assert "5b" in SCHEDULE_FIELDS["schedule_3"][2025]["lines"]
     assert 2026 not in SCHEDULE_FILES["schedule_a"]                           # the IRS has not published it yet
+
+
+def _se_return_2026(**extra):
+    items = [{"type": "wages", "amount": 240000, "source_doc_id": "w2a"}, {"type": "medicare_wages", "amount": 240000},
+             {"type": "withholding", "amount": 50000, "source_doc_id": "w2a"}]
+    result = calculate_full_return("single", items, [], [], se_gross_receipts=90000, se_expenses=30000, tax_year=2026,
+                                   **extra)
+    return result, form_1040(result, items, {"w2a": "w2"})
+
+
+def test_2026_form_8959_splits_wages_and_self_employment_on_schedule_2():
+    _, form = _se_return_2026()
+    f8959, s2 = form["schedules"]["form_8959"]["lines"], form["schedules"]["schedule_2"]["lines"]
+    # wages: (240,000 - 200,000) x 0.9% = 360 (line 12 -> Schedule 2 line 17b); self-employment: the wages use the
+    # whole threshold, so 55,410 x 0.9% = 499 (line 18 -> Schedule 2 line 11)
+    assert f8959["12"]["amount"] == 360 and "16" not in f8959                     # line 16: 200,000 - 240,000 -> 0
+    assert f8959["17"]["amount"] == 55410 and f8959["18"]["amount"] == 499
+    assert s2["17b"]["amount"] == 360 and s2["11"]["amount"] == 499 and s2["15"]["amount"] == 1607 + 499
+    assert s2["21"]["amount"] == 1607 + 499 + 360 == form["lines"]["23"]["amount"]
+
+
+def test_2026_schedule_c_puts_other_interest_on_16c_and_fills_the_split_address(tmp_path):
+    items = [{"type": "wages", "amount": 30000}]
+    result = calculate_full_return("single", items, [], [], se_gross_receipts=50000, se_expenses=0, tax_year=2026)
+    result["schedule_c"]["expenses"] = {"interest_other": 700, "interest_mortgage": 300}
+    sc = schedule_c(result, items)
+    assert sc["lines"]["16c"]["amount"] == 700 and "16b" not in sc["lines"] and sc["lines"]["28"]["amount"] == 1000
+    _, form = _se_return_2026()
+    done = fill_1040(form, {"first_name": "Rowan", "last_name": "Example", "digital_assets": False,
+                            "business": {"description": "Consulting", "address": "9 Market St",
+                                         "city_state_zip": "Springfield, IL 62701", "material_participation": True,
+                                         "payments_requiring_1099": False}}, str(tmp_path / "r.pdf"))
+    values = {k: v.get("/V") for k, v in PdfReader(done["path"]).get_fields().items()}
+    c = "ScheduleC_topmostSubform[0]."
+    assert values[c + "Page1[0].f1_9[0]"] == "Springfield" and values[c + "Page1[0].f1_10[0]"] == "IL"
+    assert values[c + "Page1[0].f1_11[0]"] == "62701"
+    assert values[c + "Page1[0].c1_2[0]"] == "/1" and values[c + "Page1[0].c1_4[1]"] == "/2"   # G Yes, I No
+
+
+def test_the_page_2_boxes_come_from_the_return(tmp_path):
+    items = [{"type": "wages", "amount": 40000}]
+    form = form_1040(calculate_full_return("single", items, [], [], age_65_plus=True, blind=True, tax_year=2025), items)
+    assert form["boxes"] == {"born_before": True, "blind": True, "you_dependent": False}
+    done = fill_1040(form, {"first_name": "Lee", "last_name": "Example", "digital_assets": False},
+                     str(tmp_path / "r.pdf"))
+    values = {k.removeprefix("topmostSubform[0]."): v.get("/V") for k, v in PdfReader(done["path"]).get_fields().items()}
+    assert values[CHECKBOXES[2025]["born_before"]] == "/1" and values[CHECKBOXES[2025]["blind"]] == "/1"
+
+
+def test_2026_form_8962_repays_all_excess_on_line_27(tmp_path):
+    items = [{"type": "wages", "amount": 45000}]
+    result = calculate_full_return("single", items, [], [], tax_year=2026, marketplace_coverage={
+        "enrollment_premium": 6000, "slcsp": 6500, "advance_payments": 5500})
+    form = form_1040(result, items)
+    f8962, s2 = form["schedules"]["form_8962"], form["schedules"]["schedule_2"]["lines"]
+    assert f8962["lines"]["27"]["amount"] > 0 and "28" not in f8962["lines"] and "29" not in f8962["lines"]
+    assert s2["1a"]["amount"] == f8962["lines"]["27"]["amount"] and s2["1a"]["from"] == ["Form 8962, line 27"]
+    assert f8962["boxes"]["6"] == "/1"                                  # under 401% of the poverty line: "No"
+    done = fill_1040(form, {"first_name": "Kim", "last_name": "Example", "digital_assets": False},
+                     str(tmp_path / "r.pdf"))
+    assert "form_8962" in done["forms"]

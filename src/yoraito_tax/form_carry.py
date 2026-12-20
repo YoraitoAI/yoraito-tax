@@ -10,7 +10,7 @@ names. Forms with any field that did not match cleanly are left out, listed with
 that year (the return then falls back to the summary PDF). forms.py loads the file at import.
 
 Run it with `yoraito-tax tax-data --carry-forms 2026` after putting the IRS's PDFs in data/irs as <file>_<year>.pdf
-(or point --forms-dir at a folder holding them). A new Form 1040 layout is mapped by hand in forms.py.
+(or point --forms-dir at a folder holding them). A renumbered form (the 2026 Form 1040, Schedule 2, Form 8959) is mapped by hand in forms.py.
 """
 
 from __future__ import annotations
@@ -34,9 +34,12 @@ REVIEWED = {2026: {
     "schedule_8812": {"22": "same wording; row text extraction picks up the line above"},
     "schedule_1": {"14": "now 'Armed Forces and the intelligence community'; same line"},
     "form_8960": {"6": "CFCs and PFICs now spelled out; same line"},
+    "form_8962": {"27": "now also says 'and on Schedule 2, line 1a' (the repayment limit is gone); same line"},
 }}
 DROPPED = {2026: {
     "schedule_3": {"5b": "Reserved for future use: the § 25C energy efficient home improvement credit ended after 2025"},
+    "form_8962": {"28": "Reserved for future use: no repayment limitation from 2026 (P.L. 119-21 § 71305)",
+                  "29": "Reserved for future use: line 27 goes to Schedule 2 line 1a"},
 }}
 
 
@@ -227,7 +230,8 @@ def carry(year: int, irs_dir: Path | None = None, write: bool = True, out_dir: P
 
     result: dict = {"year": year, "base_year": BASE_YEAR, "forms": {}, "skipped": {}, "mapped_in_forms_py": []}
     for kind, spec in base_maps().items():
-        if kind == "form_1040" and year in forms.FORM_FILES:      # a new 1040 layout is mapped by hand in forms.py
+        hand = year in forms.FORM_FILES if kind == "form_1040" else year in forms._HAND_MAPPED.get(kind, ())
+        if hand:      # a renumbered form is mapped by hand in forms.py
             result["mapped_in_forms_py"].append(kind)
             continue
         base_path, new_name = irs_dir / spec["file"], new_file_name(spec["file"], year)

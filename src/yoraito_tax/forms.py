@@ -318,6 +318,50 @@ SCHEDULE_FIELDS = {
 }
 
 # Where an income item goes. Anything else is Schedule 1 "other income" (line 8z) and so line 8.
+# 2026 forms whose lines were renumbered, mapped by hand from the printed line numbers (the "each line field sits
+# beside its printed line number" test checks every one). Form 8959 keeps its 2025 field names, but its lines now mean
+# different things: Part II is RRTA, line 12 goes to Schedule 2 line 17b and line 18 (self-employment) to line 11.
+SCHEDULE_FIELDS["form_8959"][2026] = {**SCHEDULE_FIELDS["form_8959"][2025],
+                                      "lines": {str(n): _P1 + f"f1_{n + 2}[0]" for n in range(1, 25)}}
+SCHEDULE_FILES["form_8959"][2026] = "f8959_2026.pdf"
+# Schedule 2 (2026): Part II is now Section A (income taxes, line 15), Section B (employment taxes, line 20) and C.
+SCHEDULE_FIELDS["schedule_2"][2026] = {
+    "name": _P1 + "f1_01[0]", "ssn": _P1 + "f1_02[0]",
+    "lines": {"1a": _P1 + "Line1_ReadOrder[0].f1_03[0]", "1z": _P1 + "f1_11[0]", "2": _P1 + "f1_12[0]",
+              "3": _P1 + "f1_13[0]", "4": _P1 + "f1_15[0]", "6": _P1 + "f1_17[0]", "11": _P1 + "f1_22[0]",
+              "15": _P2 + "f2_07[0]", "17b": _P2 + "f2_12[0]", "17d": _P2 + "f2_14[0]", "20": _P2 + "f2_19[0]",
+              "21": _P2 + "f2_20[0]"},
+    "descriptions": {},
+}
+SCHEDULE_FILES["schedule_2"][2026] = "f1040s2_2026.pdf"
+# Schedule C (2026): line 16b is now vehicle loan interest and other interest moved to 16c; the business address is
+# split into street, apt, city, state and ZIP; the yes/no boxes use /1 (Yes) and /2 (No).
+_C = "Lines8-16c_ReadOrder[0]."
+SCHEDULE_FIELDS["schedule_c"][2026] = {
+    "name": _P1 + "f1_1[0]", "ssn": _P1 + "f1_2[0]",
+    "header": {"description": _P1 + "f1_3[0]", "code": _P1 + "f1_4[0]", "name": _P1 + "f1_5[0]",
+               "ein": _P1 + "BoxD[0].f1_6[0]", "address": _P1 + "f1_7[0]", "apt": _P1 + "f1_8[0]",
+               "city": _P1 + "f1_9[0]", "state": _P1 + "f1_10[0]", "zip": _P1 + "f1_11[0]"},
+    "lines": {"1": _P1 + "f1_13[0]", "2": _P1 + "f1_14[0]", "3": _P1 + "f1_15[0]", "4": _P1 + "f1_16[0]",
+              "5": _P1 + "f1_17[0]", "6": _P1 + "f1_18[0]", "7": _P1 + "f1_19[0]",
+              **{line: _P1 + _C + f"f1_{n}[0]" for line, n in (
+                  ("8", 20), ("9", 21), ("10", 22), ("11", 23), ("12", 24), ("13", 25), ("14", 26), ("15", 27),
+                  ("16a", 28), ("16b", 29), ("16c", 31), ("17", 32))},
+              **{line: _P1 + f"f1_{n}[0]" for line, n in (
+                  ("18", 33), ("19", 34), ("20a", 35), ("20b", 36), ("21", 37), ("22", 38), ("23", 39),
+                  ("24a", 40), ("24b", 41), ("25", 42), ("26", 43), ("27a", 44), ("27b", 45), ("28", 46),
+                  ("29", 47), ("30", 50), ("31", 51))},
+              "42": _P2 + "f2_8[0]", "48": _P2 + "f2_33[0]", "v.1": _P2 + "f2_16[0]"},
+    "texts": {"v.1.description": _P2 + "f2_15[0]"},
+    "boxes": {"F": _P1 + "c1_1[0]", "G": _P1 + "c1_2[0]", "H": _P1 + "c1_3[0]", "I": _P1 + "c1_4[0]",
+              "J": _P1 + "c1_5[0]"},
+    "yes_no": ("/1", "/2"),
+    "descriptions": {},
+}
+SCHEDULE_FILES["schedule_c"][2026] = "f1040sc_2026.pdf"
+_HAND_MAPPED = {kind: set(years) for kind, years in SCHEDULE_FIELDS.items()}     # before the carried maps are added
+
+
 def _load_carried_maps() -> None:
     """Schedules carried to a later year by form_carry (data/irs/field_map_<year>.json): the 2025 map with each field
     renamed to the new year's, without the lines the IRS removed. Only forms whose every field matched are in the file."""
@@ -344,6 +388,9 @@ def _load_carried_maps() -> None:
 
 
 _load_carried_maps()
+if 2026 in SCHEDULE_FIELDS["form_8962"]:
+    # line 6 is new in 2026: "Did you enter 401% on line 5?" /1 No, /2 Yes
+    SCHEDULE_FIELDS["form_8962"][2026]["boxes"]["6"] = _P1 + "c1_3[0]"
 
 ITEM_LINES = {"wages": "1a", "interest": "2b", "dividends": "3b", "qualified_dividends": "3a",
               "retirement": "4b", "pension": "5b", "social_security": "6b", "capital_gains": "7a",
@@ -454,10 +501,13 @@ def schedule_2(result: dict, sch_se: dict | None = None, forms: dict | None = No
     forms = forms or {}
     s = _Lines()
     ptc = result.get("premium_tax_credit") or {}
+    new_layout = (result.get("tax_year") or 2025) >= 2026      # 2026: Part II in Sections A, B and C
+    ptc_line = "27" if new_layout else "29"
     if "form_8962" in forms:
-        s.put("1a", forms["form_8962"]["lines"].get("29", {}).get("amount", 0), "Form 8962, line 29", rounded=True)
+        s.put("1a", forms["form_8962"]["lines"].get(ptc_line, {}).get("amount", 0), f"Form 8962, line {ptc_line}",
+              rounded=True)
     else:
-        s.put("1a", ptc.get("repayment", 0), "Form 8962, line 29")
+        s.put("1a", ptc.get("repayment", 0), f"Form 8962, line {ptc_line}")
     s.put("1z", s("1a"), "Lines 1a through 1y", rounded=True)
     target = "2"
     from_form("form_6251", "11", (result.get("amt") or {}).get("amt", 0) if "form_6251" not in forms else 0,
@@ -467,6 +517,21 @@ def schedule_2(result: dict, sch_se: dict | None = None, forms: dict | None = No
         s.put("4", sch_se["lines"].get("12", {}).get("amount", 0), "Schedule SE, line 12", rounded=True)
     else:
         s.put("4", result.get("self_employment_tax", 0), "Schedule SE, line 12")
+    if new_layout:
+        target = "6"
+        from_form("form_8960", "17", result.get("niit", 0), "Form 8960, line 17")
+        # Form 8959 line 18 (self-employment) goes to line 11 and line 12 (wages and RRTA) to line 17b
+        if "form_8959" in forms:
+            s.put("11", forms["form_8959"]["lines"].get("18", {}).get("amount", 0), "Form 8959, line 18", rounded=True)
+            s.put("17b", forms["form_8959"]["lines"].get("12", {}).get("amount", 0), "Form 8959, line 12", rounded=True)
+        else:
+            s.put("17b", result.get("additional_medicare", 0), "Form 8959, lines 12 and 18")
+        s.put("15", sum(s(l) for l in ("4", "5", "6", "7", "8", "9", "10", "11", "14")),
+              "Lines 4 through 11 and line 14", rounded=True)
+        s.put("17d", s("17a") + s("17b") + s("17c"), "Lines 17a through 17c", rounded=True)
+        s.put("20", s("16c") + s("17d") + s("18") + s("19c"), "Lines 16c, 17d, 18 and 19c", rounded=True)
+        s.put("21", s("15") + s("20"), "Lines 15 and 20", rounded=True)
+        return {"form": "schedule_2", "lines": s.lines, "descriptions": {}, "to_complete": []}
     target = "11"
     from_form("form_8959", "18", result.get("additional_medicare", 0), "Form 8959, line 18")
     target = "12"
@@ -553,7 +618,10 @@ def schedule_c(result: dict, income_items: list[dict]) -> dict | None:
     s.put("5", s("3") - s("4"), "Line 3 minus line 4", rounded=True)
     s.put("7", s("5") + s("6"), "Lines 5 and 6", rounded=True)
     expenses = c.get("expenses") or {}
+    new_layout = (result.get("tax_year") or 2025) >= 2026        # 2026: other interest moved from 16b to 16c
     for key, line in SCHEDULE_C_LINES.items():
+        if new_layout and key == "interest_other":
+            line = "16c"
         s.put(line, expenses.get(key, 0), "Business expenses entered on the return")
     texts, notes = {}, []
     if s("27b"):
@@ -561,7 +629,7 @@ def schedule_c(result: dict, income_items: list[dict]) -> dict | None:
         s.put("v.1", s("27b"), "Other expenses entered on the return", rounded=True)
         texts["v.1.description"] = "Other business expenses"
         notes.append("Schedule C Part V: list the other expenses by type.")
-    s.put("28", sum(s(l) for l in ("8", "9", "10", "11", "12", "13", "14", "15", "16a", "16b", "17", "18", "19",
+    s.put("28", sum(s(l) for l in ("8", "9", "10", "11", "12", "13", "14", "15", "16a", "16b", "16c", "17", "18", "19",
                                    "20a", "20b", "21", "22", "23", "24a", "24b", "25", "26", "27a", "27b")),
           "Lines 8 through 27b", rounded=True)
     s.put("29", s("7") - s("28"), "Line 7 minus line 28", rounded=True)
@@ -646,16 +714,25 @@ def _schedule_header(kind: str, header: dict, fields: dict) -> tuple[dict, dict,
         notes = [n for n in notes if "VIN" not in n]
     if kind == "schedule_c":
         business = header.get("business") or {}
-        for key in ("description", "code", "name", "ein", "address", "city_state_zip"):
-            if business.get(key):
-                value = str(business[key])
-                texts[fields["header"][key]] = _ssn(value) if key in ("code", "ein") else value
+        place = fields["header"]
+        given = dict(business)
+        if "city" in place and not given.get("city") and given.get("city_state_zip"):
+            # 2026 splits the line: "Springfield, IL 62701" -> city, state, ZIP; anything else goes in the city box
+            import re
+            m = re.match(r"^\s*(.+?),?\s+([A-Za-z]{2})\s+(\d{5}(?:-\d{4})?)\s*$", str(given["city_state_zip"]))
+            given.update({"city": m.group(1).rstrip(","), "state": m.group(2).upper(), "zip": m.group(3)} if m
+                         else {"city": given["city_state_zip"]})
+        for key in ("description", "code", "name", "ein", "address", "apt", "city", "state", "zip", "city_state_zip"):
+            if given.get(key) and key in place:
+                value = str(given[key])
+                texts[place[key]] = _ssn(value) if key in ("code", "ein") else value
         method = {"cash": "/1", "accrual": "/2", "other": "/3"}.get(str(business.get("accounting_method", "")).lower())
         if method:
             boxes[fields["boxes"]["F"]] = method
+        yes, no = fields.get("yes_no", ("/Yes", "/No"))
         for key, box in (("material_participation", "G"), ("payments_requiring_1099", "I"), ("filed_1099s", "J")):
             if business.get(key) is not None:
-                boxes[fields["boxes"][box]] = "/Yes" if business[key] else "/No"
+                boxes[fields["boxes"][box]] = yes if business[key] else no
         if business.get("started_this_year"):
             boxes[fields["boxes"]["H"]] = "/1"
         missing = [label for key, label in (("description", "A business or profession"), ("code", "B code"),
@@ -918,6 +995,22 @@ def form_8959(result: dict, sch_se: dict | None) -> dict | None:
     s.put("5", threshold, "The threshold printed on the form for the filing status", rounded=True)
     s.put("6", max(0, s("4") - s("5")), "Line 4 minus line 5", rounded=True)
     s.put("7", Decimal(s("6")) * rate, "Line 6 x 0.9%")
+    if (result.get("tax_year") or 2025) >= 2026:
+        # 2026: Part II is RRTA (not held by the return), line 12 = lines 7 and 11 (Schedule 2 line 17b), Part IV
+        # self-employment (lines 13 to 18, line 18 to Schedule 2 line 11)
+        s.put("12", s("7") + s("11"), "Lines 7 and 11", rounded=True)
+        if sch_se is not None:
+            s.put("13", max(0, sch_se["lines"].get("6", {}).get("amount", 0)), "Schedule SE, line 6", rounded=True)
+            s.put("14", threshold, "The threshold printed on the form for the filing status", rounded=True)
+            s.put("15", s("4"), "Line 4", rounded=True)
+            s.put("16", max(0, s("14") - s("15")), "Line 14 minus line 15", rounded=True)
+            s.put("17", max(0, s("13") - s("16")), "Line 13 minus line 16", rounded=True)
+            s.put("18", Decimal(s("17")) * rate, "Line 17 x 0.9%")
+        if not (s("12") or s("18")):
+            return None
+        notes = ["Form 8959 Part V: enter the Medicare tax withheld (Forms W-2, box 6) on line 19 to claim any "
+                 "Additional Medicare Tax your employer withheld on Form 1040 line 25c."] if s("1") else []
+        return {"form": "form_8959", "lines": s.lines, "descriptions": {}, "texts": {}, "to_complete": notes}
     if sch_se is not None:
         s.put("8", sch_se["lines"].get("6", {}).get("amount", 0), "Schedule SE, line 6", rounded=True)
         s.put("9", threshold, "The threshold printed on the form for the filing status", rounded=True)
@@ -1058,6 +1151,8 @@ def form_8962(result: dict, f) -> dict | None:
     boxes["4"] = {"AK": "/1", "ALASKA": "/1", "HI": "/2", "HAWAII": "/2"}.get(region, "/3")
     percent = int(Decimal(s("3")) * 100 / Decimal(s("4")))
     texts["5"] = str(min(percent, 401))
+    if (result.get("tax_year") or 2025) >= 2026:
+        boxes["6"] = "/2" if percent > 400 else "/1"      # 2026 line 6: "Did you enter 401%?" (/1 No, /2 Yes)
     figure = applicable_figure(percent, result.get("tax_year"))
     eligible = bool(ptc.get("eligible")) and figure is not None
     if figure is not None:
@@ -1099,7 +1194,9 @@ def form_8962(result: dict, f) -> dict | None:
     elif s("25") > s("24"):
         s.put("27", s("25") - s("24"), "Line 25 minus line 24", rounded=True)
         limit = ptc.get("repayment_limit")
-        if limit is not None:
+        if (result.get("tax_year") or 2025) >= 2026:
+            pass                                          # 2026: line 27 goes to Schedule 2 line 1a; 28-29 reserved
+        elif limit is not None:
             s.put("28", limit, "Repayment limitation (instructions, Table 5)", rounded=True)
             s.put("29", min(s("27"), s("28")), "The smaller of line 27 or line 28", rounded=True)
         else:
@@ -1497,7 +1594,7 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
     unrounded = {"9": result.get("total_income"), "11a": result.get("agi"), "15": result.get("taxable_income"),
                  total_tax_line: result.get("total_tax"), "33": result.get("total_payments")}
     return {"form": "1040", "tax_year": result.get("tax_year"), "filing_status": result.get("filing_status"),
-            "lines": f.lines, "schedules": schedules, "unrounded": unrounded, "to_complete": to_complete}
+            "boxes": dict(result.get("line_12_boxes") or {}), "lines": f.lines, "schedules": schedules, "unrounded": unrounded, "to_complete": to_complete}
 
 
 def available_years() -> list[int]:
@@ -1560,7 +1657,8 @@ def fill_1040(form: dict, header: dict | None, output_path: str) -> dict:
     for key, box in (("born_before_1961", "born_before"), ("blind", "blind"), ("you_dependent", "you_dependent"),
                      ("spouse_born_before_1961", "spouse_born_before"), ("spouse_blind", "spouse_blind"),
                      ("spouse_dependent", "spouse_dependent")):
-        if header.get(key):
+        # ticked from the return itself (age 65 or older, blind, claimed as a dependent) or from the header
+        if header.get(key) or (form.get("boxes") or {}).get(box):
             states[CHECKBOXES[year][box]] = "/1"
 
     dependents = header.get("dependents") or []
