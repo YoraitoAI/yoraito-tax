@@ -49,6 +49,10 @@ def calculate_itemized_deductions(
     charitable_cash_capped = min(charitable_cash, agi * 0.60)
     charitable_noncash_capped = min(charitable_noncash, agi * 0.30)
     charitable_total = charitable_cash_capped + charitable_noncash_capped
+    # P.L. 119-21 § 170(b)(1)(I), from 2026: gifts count only above 0.5% of the contribution base (AGI)
+    charitable_rules = year_data(tax_year).get("charitable")
+    charitable_floor = float(charitable_rules["itemizer_floor_rate"]) * agi if charitable_rules else 0.0
+    charitable_total = max(0.0, charitable_total - charitable_floor)
 
     # Casualty loss: only federally declared disasters, amount above 10% of AGI
     casualty_threshold = agi * 0.10
@@ -69,6 +73,7 @@ def calculate_itemized_deductions(
         "mortgage": round(mortgage_deduction, 2),
         "charitable_cash": round(charitable_cash_capped, 2),
         "charitable_noncash": round(charitable_noncash_capped, 2),
+        "charitable_floor": round(charitable_floor, 2),
         "charitable_total": round(charitable_total, 2),
         "casualty": round(casualty_deduction, 2),
         "other": round(other_deductions, 2),

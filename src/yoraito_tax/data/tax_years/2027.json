@@ -1,0 +1,404 @@
+{
+  "year": 2027,
+  "source": "Rev. Proc. 2026-35 (https://www.irs.gov/pub/irs-drop/rp-26-35.pdf); Rev. Proc. 2026-24 (https://www.irs.gov/pub/irs-drop/rp-26-24.pdf) (built by yoraito_tax.rules_update)",
+  "last_updated": "2026-12-19",
+  "brackets": {
+    "single": [
+      12800,
+      52025,
+      109125,
+      208325,
+      264550,
+      661375
+    ],
+    "married_filing_jointly": [
+      25600,
+      104050,
+      218250,
+      416650,
+      529100,
+      793650
+    ],
+    "married_filing_separately": [
+      12800,
+      52025,
+      109125,
+      208325,
+      264550,
+      396825
+    ],
+    "head_of_household": [
+      18250,
+      69650,
+      109100,
+      208300,
+      264550,
+      661350
+    ]
+  },
+  "bracket_base_tax": {
+    "single": [
+      "1280.00",
+      "5987.00",
+      "18549.00",
+      "42357.00",
+      "60349.00",
+      "199237.75"
+    ],
+    "married_filing_jointly": [
+      "2560.00",
+      "11974.00",
+      "37098.00",
+      "84714.00",
+      "120698.00",
+      "213290.50"
+    ],
+    "married_filing_separately": [
+      "1280.00",
+      "5987.00",
+      "18549.00",
+      "42357.00",
+      "60349.00",
+      "106645.25"
+    ],
+    "head_of_household": [
+      "1825.00",
+      "7993.00",
+      "16672.00",
+      "40480.00",
+      "58480.00",
+      "197360.00"
+    ]
+  },
+  "standard_deduction": {
+    "single": 16600,
+    "married_filing_jointly": 33200,
+    "married_filing_separately": 16600,
+    "head_of_household": 24925
+  },
+  "additional_aged_blind": {
+    "married": 1700,
+    "unmarried": 2100
+  },
+  "dependent_standard_deduction": {
+    "minimum": 1400,
+    "earned_income_plus": 500
+  },
+  "capital_gains": {
+    "married_filing_jointly": [
+      102100,
+      633600
+    ],
+    "married_filing_separately": [
+      51050,
+      316800
+    ],
+    "head_of_household": [
+      68350,
+      598400
+    ],
+    "single": [
+      51050,
+      563200
+    ]
+  },
+  "child_tax_credit": {
+    "per_child": 2300,
+    "refundable_max": 1800,
+    "other_dependent": 500,
+    "earned_income_floor": 2500,
+    "refundable_rate": "0.15",
+    "phaseout_start": {
+      "married_filing_jointly": 400000,
+      "other": 200000
+    },
+    "reduce_per_1000": 50
+  },
+  "eitc": {
+    "earned_income_amount": {
+      "0": 8960,
+      "1": 13450,
+      "2": 18880,
+      "3": 18880
+    },
+    "max_credit": {
+      "0": 685,
+      "1": 4573,
+      "2": 7552,
+      "3": 8496
+    },
+    "phaseout_start": {
+      "joint": {
+        "0": 18730,
+        "1": 32170,
+        "2": 32170,
+        "3": 32170
+      },
+      "other": {
+        "0": 11210,
+        "1": 24660,
+        "2": 24660,
+        "3": 24660
+      }
+    },
+    "phaseout_end": {
+      "joint": {
+        "0": 27684,
+        "1": 60787,
+        "2": 68029,
+        "3": 72512
+      },
+      "other": {
+        "0": 20164,
+        "1": 53277,
+        "2": 60519,
+        "3": 65002
+      }
+    },
+    "investment_income_limit": 12600
+  },
+  "social_security_wage_base": 192300,
+  "qbi": {
+    "threshold": {
+      "married_filing_jointly": 416600,
+      "married_filing_separately": 208325,
+      "other": 208300
+    },
+    "phase_in_end": {
+      "married_filing_jointly": 566600,
+      "married_filing_separately": 283325,
+      "other": 283300
+    },
+    "minimum_deduction": 415,
+    "minimum_qbi": 1030
+  },
+  "amt": {
+    "exemption": {
+      "married_filing_jointly": 144700,
+      "qualifying_surviving_spouse": 144700,
+      "married_filing_separately": 72350,
+      "unmarried": 93000
+    },
+    "phaseout_start": {
+      "married_filing_jointly": 1031900,
+      "qualifying_surviving_spouse": 1031900,
+      "married_filing_separately": 515950,
+      "unmarried": 515950
+    },
+    "phaseout_rate": "0.50",
+    "rate_28_above": {
+      "married_filing_separately": 126250,
+      "other": 252500
+    }
+  },
+  "salt": {
+    "cap": {
+      "married_filing_separately": 20402,
+      "other": 40804
+    },
+    "magi_threshold": {
+      "married_filing_separately": 255025,
+      "other": 510050
+    },
+    "reduction_rate": "0.30",
+    "floor": {
+      "married_filing_separately": 5000,
+      "other": 10000
+    }
+  },
+  "student_loan_interest": {
+    "max": 2500,
+    "phaseout": {
+      "joint": [
+        180000,
+        210000
+      ],
+      "other": [
+        90000,
+        105000
+      ]
+    }
+  },
+  "educator_expenses": 350,
+  "hsa": {
+    "self": 4500,
+    "family": 9000,
+    "catch_up_55": 1000
+  },
+  "savers_credit": {
+    "limits": {
+      "married_filing_jointly": [
+        48500,
+        52500,
+        80500
+      ],
+      "head_of_household": [
+        36375,
+        39375,
+        60375
+      ],
+      "other": [
+        24250,
+        26250,
+        40250
+      ]
+    },
+    "rates": [
+      "0.50",
+      "0.20",
+      "0.10"
+    ],
+    "max_contribution": 2000
+  },
+  "education": {
+    "aotc_first": 2000,
+    "aotc_second": 2000,
+    "aotc_second_rate": "0.25",
+    "aotc_refundable_rate": "0.40",
+    "llc_rate": "0.20",
+    "llc_max_expenses": 10000,
+    "phaseout": {
+      "married_filing_jointly": [
+        160000,
+        180000
+      ],
+      "other": [
+        80000,
+        90000
+      ]
+    }
+  },
+  "ptc": {
+    "poverty_line": {
+      "contiguous": [
+        15650,
+        5500
+      ],
+      "AK": [
+        19550,
+        6880
+      ],
+      "HI": [
+        17990,
+        6330
+      ]
+    },
+    "applicable_percentage": [
+      [
+        0,
+        133,
+        "2.10",
+        "2.10"
+      ],
+      [
+        133,
+        150,
+        "3.14",
+        "4.19"
+      ],
+      [
+        150,
+        200,
+        "4.19",
+        "6.60"
+      ],
+      [
+        200,
+        250,
+        "6.60",
+        "8.44"
+      ],
+      [
+        250,
+        300,
+        "8.44",
+        "9.96"
+      ],
+      [
+        300,
+        401,
+        "9.96",
+        "9.96"
+      ]
+    ],
+    "above_400": null,
+    "repayment_limit": null
+  },
+  "ira": {
+    "limit": 7500,
+    "catch_up_50": 1100
+  },
+  "kiddie_tax_unearned": 1400,
+  "schedule_1a": {
+    "qualified_tips": {
+      "max": 25000,
+      "phaseout_start": {
+        "married_filing_jointly": 300000,
+        "other": 150000
+      },
+      "reduce_per_1000": 100
+    },
+    "qualified_overtime": {
+      "max": {
+        "married_filing_jointly": 25000,
+        "other": 12500
+      },
+      "phaseout_start": {
+        "married_filing_jointly": 300000,
+        "other": 150000
+      },
+      "reduce_per_1000": 100
+    },
+    "car_loan_interest": {
+      "max": 10000,
+      "phaseout_start": {
+        "married_filing_jointly": 200000,
+        "other": 100000
+      },
+      "reduce_per_1000": 200
+    },
+    "senior": {
+      "per_person": 6000,
+      "phaseout_start": {
+        "married_filing_jointly": 150000,
+        "other": 75000
+      },
+      "phaseout_rate": "0.06"
+    }
+  },
+  "niit_threshold": {
+    "married_filing_jointly": 250000,
+    "qualifying_surviving_spouse": 250000,
+    "married_filing_separately": 125000,
+    "single": 200000,
+    "head_of_household": 200000
+  },
+  "additional_medicare_threshold": {
+    "married_filing_jointly": 250000,
+    "qualifying_surviving_spouse": 200000,
+    "married_filing_separately": 125000,
+    "single": 200000,
+    "head_of_household": 200000
+  },
+  "niit_rate": "0.038",
+  "additional_medicare_rate": "0.009",
+  "se_social_security_rate": "0.124",
+  "se_medicare_rate": "0.029",
+  "se_net_earnings_factor": "0.9235",
+  "se_minimum_net_earnings": 400,
+  "capital_loss_limit": {
+    "married_filing_separately": 1500,
+    "other": 3000
+  },
+  "charitable": {
+    "nonitemizer_max": {
+      "married_filing_jointly": 2000,
+      "qualifying_surviving_spouse": 1000,
+      "other": 1000
+    },
+    "itemizer_floor_rate": "0.005"
+  },
+  "itemized_limitation": {
+    "rate": "2/37"
+  }
+}

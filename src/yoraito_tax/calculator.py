@@ -688,21 +688,51 @@ def calculate_full_return(
 
     calculations.append({"line": "12", "description": "Standard/Itemized deduction", "amount": deduction_amount})
 
-    # Schedule 1-A (line 13b): tips, overtime, car loan interest, seniors; taken with either deduction
+    # Schedule 1-A (line 13b; 13a from 2026): tips, overtime, car loan interest, seniors; taken with either deduction
     seniors = int(age_65_plus) + (int(spouse_65_plus) if filing_status == "married_filing_jointly" else 0)
     schedule_1a_result = schedule_1a(qualified_tips, qualified_overtime, car_loan_interest, seniors, agi, filing_status, tax_year)
     if schedule_1a_result["total"] > 0:
-        calculations.append({"line": "13b", "description": "Schedule 1-A deductions", "amount": schedule_1a_result["total"]})
+        calculations.append({"line": "13a" if tax_year >= 2026 else "13b", "description": "Schedule 1-A deductions",
+                             "amount": schedule_1a_result["total"]})
+
+    # P.L. 119-21 § 170(p), from 2026: a return that does not itemize deducts cash gifts to charity, up to $1,000
+    # ($2,000 joint), on Form 1040 line 12f.
+    year_rules = year_data(tax_year)
+    charitable_rules = year_rules.get("charitable")
+    nonitemizer_charitable = 0.0
+    if charitable_rules and use_standard and not use_itemized and charitable_cash > 0:
+        nonitemizer_charitable = min(float(charitable_cash),
+                                     float(by_status(charitable_rules["nonitemizer_max"], filing_status)))
+        calculations.append({"line": "12f", "description": "Charitable contribution deduction for non-itemizers",
+                             "amount": nonitemizer_charitable})
+
+    def taxable_and_qbi(deduction: float) -> tuple[float, dict]:
+        before_qbi = max(0, agi - deduction - nonitemizer_charitable - schedule_1a_result["total"])
+        # QBI deduction (Form 8995): 20% of qualified business income (self-employment profit less the deductible
+        # half of SE tax), limited to 20% of taxable income before it less net capital gain and qualified dividends.
+        result = qualified_business_income_deduction(
+            max(0.0, se_income - se_deduction) if se_income > 0 else 0.0, before_qbi,
+            cap_gains["net_capital_gain"] + qualified_dividends, filing_status, tax_year)
+        return max(0, before_qbi - result["deduction"]), result
 
     # Taxable income
-    taxable_income = max(0, agi - deduction_amount - schedule_1a_result["total"])
-    # QBI deduction (Form 8995): 20% of qualified business income (self-employment profit less the deductible half of
-    # SE tax), limited to 20% of taxable income before it less net capital gain and qualified dividends.
-    qbi_result = qualified_business_income_deduction(
-        max(0.0, se_income - se_deduction) if se_income > 0 else 0.0, taxable_income,
-        cap_gains["net_capital_gain"] + qualified_dividends, filing_status, tax_year)
+    taxable_income, qbi_result = taxable_and_qbi(deduction_amount)
+    # P.L. 119-21 § 68, from 2026: itemized deductions are reduced by 2/37 of the lesser of the deductions and the
+    # taxable income worked out without this rule, plus the deductions, above the start of the 37% bracket.
+    limitation = year_rules.get("itemized_limitation")
+    if limitation and use_itemized and deduction_amount > 0:
+        numerator, denominator = (int(part) for part in limitation["rate"].split("/"))
+        top_bracket_start = year_rules["brackets"][table_status(filing_status)][-1]
+        over_top = max(0.0, taxable_income + deduction_amount - top_bracket_start)
+        reduction = round(min(deduction_amount, over_top) * numerator / denominator, 2)
+        itemized["section_68_reduction"] = reduction
+        if reduction > 0:
+            deduction_amount = round(deduction_amount - reduction, 2)
+            itemized["total_itemized"] = deduction_amount
+            calculations.append({"line": "12e", "description": f"Itemized deductions after the § 68 limitation "
+                                 f"(reduced by {reduction:,.2f})", "amount": deduction_amount})
+            taxable_income, qbi_result = taxable_and_qbi(deduction_amount)
     qbi = qbi_result["deduction"]
-    taxable_income = max(0, taxable_income - qbi)
     calculations.append({"line": "15", "description": "Taxable income", "amount": taxable_income})
 
     # Federal tax: the rate table, or the Qualified Dividends and Capital Gain Tax Worksheet when there are qualified
@@ -860,6 +890,7 @@ def calculate_full_return(
         "calculations": calculations,
         "standard_deduction": deduction_amount if use_standard else 0,
         "itemized_deduction": deduction_amount if use_itemized else 0,
+        "nonitemizer_charitable": nonitemizer_charitable,
         "above_the_line": adjustments,
         "schedule_1": atl,
         "qbi": qbi_result,
@@ -870,6 +901,10 @@ def calculate_full_return(
         "schedule_1a_inputs": {"qualified_tips": qualified_tips, "qualified_overtime": qualified_overtime,
                                "car_loan_interest": car_loan_interest, "you_65": age_65_plus,
                                "spouse_65": spouse_65_plus and filing_status == "married_filing_jointly"},
+        # Form 1040 page 2, lines 12a and 12d: the boxes behind the standard deduction's extra amounts
+        "line_12_boxes": {"born_before": age_65_plus, "blind": blind, "you_dependent": claimed_as_dependent,
+                          **({"spouse_born_before": spouse_65_plus, "spouse_blind": spouse_blind}
+                             if filing_status == "married_filing_jointly" else {})},
         "capital_gains": cap_gains,
         "capital_gain_tax_worksheet": capital_gain_worksheet,
         "qualified_dividends": qualified_dividends,

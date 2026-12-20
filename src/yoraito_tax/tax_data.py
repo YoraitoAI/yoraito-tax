@@ -46,6 +46,14 @@ _NOT_INDEXED = {
     "capital_loss_limit": {MFS: 1500, "other": 3000},
 }
 
+# P.L. 119-21, from tax year 2026 (not indexed). A year without these keys (2025) has none of the three rules.
+# § 170(p) (§ 70424): a return that does not itemize deducts cash gifts to charity, up to $1,000 ($2,000 joint),
+# on Form 1040 line 12f. § 170(b)(1)(I) (§ 70425): an itemizer's gifts count only above 0.5% of the contribution
+# base (AGI). § 68 (§ 70111): itemized deductions are reduced by 2/37 of the lesser of the deductions and taxable
+# income (before this rule, plus the deductions) above the start of the 37% bracket.
+_CHARITABLE_2026 = {"nonitemizer_max": {MFJ: 2000, QSS: 1000, "other": 1000}, "itemizer_floor_rate": "0.005"}
+_ITEMIZED_LIMITATION_2026 = {"rate": "2/37"}
+
 # § 25A: education credits (not indexed since 2021): AOTC 100% of the first $2,000 and 25% of the next $2,000 per
 # student, 40% refundable; lifetime learning 20% of up to $10,000 per return; both phased out over MAGI ranges.
 _EDUCATION = {"aotc_first": 2000, "aotc_second": 2000, "aotc_second_rate": "0.25", "aotc_refundable_rate": "0.40",
@@ -205,6 +213,8 @@ TAX_YEAR_DATA: dict[int, dict[str, Any]] = {
         "ira": {"limit": 7500, "catch_up_50": 1100},                         # Notice 2025-67
         "kiddie_tax_unearned": 1350,         # § 4.02
         "schedule_1a": _SCHEDULE_1A,
+        "charitable": _CHARITABLE_2026,
+        "itemized_limitation": _ITEMIZED_LIMITATION_2026,
         **_NOT_INDEXED,
     },
 }
@@ -335,7 +345,7 @@ def check_for_updates() -> dict:
 def load_tax_data_from_file(path: str) -> dict:
     """Load tax data for a year from a JSON file with the same keys as TAX_YEAR_DATA (filing-status keys are
     strings; EITC child counts may be strings and are turned into numbers)."""
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = json.load(f)
     year = data.get("year")
     if year:
@@ -362,6 +372,13 @@ def get_update_instructions() -> str:
     return """
 To add a tax year:
 
+Automatically: yoraito-tax tax-data --update [YEAR] --write finds the IRS revenue procedures for YEAR on irs.gov,
+reads the figures, checks them and writes src/yoraito_tax/data/tax_years/YEAR.json with a report of where each figure
+came from (the Tax rules workflow runs it every week and opens a pull request). Enter what it marks "carried forward"
+with --set KEY=JSON (for example social_security_wage_base=192300), then review and merge.
+
+By hand:
+
 1. Copy the latest year's entry in TAX_YEAR_DATA (src/yoraito_tax/tax_data.py) and change the year.
 2. Fill it from the IRS revenue procedure for that year's inflation adjustments (published each October or
    November, https://www.irs.gov/newsroom/irs-provides-tax-inflation-adjustments): rate tables and the tax at
@@ -374,3 +391,23 @@ To add a tax year:
 
 State tax data: state revenue departments (see state_tax.py).
 """
+
+
+# Years added as data: data/tax_years/<year>.json, written by rules_update from the IRS revenue procedures and merged
+# after review. A year already in TAX_YEAR_DATA above keeps its hand-checked table.
+YEARS_DIR = Path(__file__).parent / "data" / "tax_years"
+FILE_YEARS: set[int] = set()
+
+
+def _load_year_files() -> None:
+    for path in sorted(YEARS_DIR.glob("*.json")) if YEARS_DIR.is_dir() else []:
+        if not path.stem.isdigit() or int(path.stem) in TAX_YEAR_DATA:
+            continue
+        data = load_tax_data_from_file(str(path))
+        if data.get("year") != int(path.stem):
+            TAX_YEAR_DATA.pop(data.get("year"), None)
+            raise ValueError(f"{path.name} holds the figures for {data.get('year')}, not {path.stem}")
+        FILE_YEARS.add(int(path.stem))
+
+
+_load_year_files()

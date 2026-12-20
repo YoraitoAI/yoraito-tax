@@ -15,6 +15,7 @@ from yoraito_tax.storage import TaxStore
 from yoraito_tax.safety import xml_text
 from yoraito_tax.models import Taxpayer, FilingStatus, TaxReturn, ReturnStatus
 from yoraito_tax.calculator import calculate_full_return
+from yoraito_tax.forms import season_year
 from yoraito_tax.parser import parse_pdf, detect_document_type
 from yoraito_tax.ai import suggest_deductions, check_compliance, explain_concept
 from yoraito_tax.ai import suggest_deductions, check_compliance, explain_concept
@@ -154,9 +155,10 @@ def _saved_pdfs(files):
 
 
 @app.post("/api/bulk/prior-year")
-def bulk_prior_year(files: list[UploadFile] = File(...), year: int = Form(2025)):
+def bulk_prior_year(files: list[UploadFile] = File(...), year: int = Form(0)):
     """Last year's returns (PDFs or a ZIP): each client found or created with this year's return, their details
     filled in, and this year's document checklist made from what last year's return shows."""
+    year = year or season_year()
     from yoraito_tax.prior_year import PriorYearError, import_prior_year
     from yoraito_tax.safety import UploadRefused
     try:
@@ -310,9 +312,10 @@ def bulk_template():
 
 
 @app.post("/api/bulk/clients/import")
-def bulk_import_clients(file: UploadFile = File(...), year: int = Form(2025)):
+def bulk_import_clients(file: UploadFile = File(...), year: int = Form(0)):
     """A client list (Excel or CSV): each row's client created, or its blank details filled in, with a return for the
     year. Rows that cannot be read are listed with the reason; the others still go in."""
+    year = year or season_year()
     from yoraito_tax.bulk_upload import import_clients, read_client_list
     from yoraito_tax.safety import max_upload_bytes
     data = file.file.read(max_upload_bytes() + 1)
@@ -334,9 +337,10 @@ def bulk_import_clients(file: UploadFile = File(...), year: int = Form(2025)):
 
 
 @app.post("/api/bulk/upload")
-def bulk_upload(files: list[UploadFile] = File(...), year: int = Form(2025)):
+def bulk_upload(files: list[UploadFile] = File(...), year: int = Form(0)):
     """A season's documents at once (PDFs, or ZIPs of PDFs), each sorted to its client by the SSN or name on it and
     read; the ones that match no client are listed to assign."""
+    year = year or season_year()
     import io
     from yoraito_tax.bulk_upload import expand_zip, upload_documents
     from yoraito_tax.safety import UploadRefused, max_upload_bytes, save_upload
@@ -368,7 +372,7 @@ def bulk_assign(payload: dict = Body(default={})):
     store = TaxStore()
     try:
         done = assign_document(store, str(payload.get("token", "")), str(payload.get("taxpayer_id", "")),
-                               int(payload.get("year") or 2025), str(payload.get("file", "")))
+                               int(payload.get("year") or season_year()), str(payload.get("file", "")))
     except ValueError as error:
         raise HTTPException(status_code=404, detail=str(error)) from None
     finally:
@@ -411,7 +415,7 @@ def drives_add(payload: dict = Body(default={})):
     store = TaxStore()
     try:
         source = drives.add_source(store, str(payload.get("kind", "")), str(payload.get("location", "")),
-                                   str(payload.get("name", "")), int(payload.get("year") or 2025))
+                                   str(payload.get("name", "")), int(payload.get("year") or season_year()))
     except PermissionError as error:
         raise HTTPException(status_code=403, detail=str(error)) from None
     except drives.DriveError as error:
@@ -779,7 +783,7 @@ def api_workpapers(return_id: str = Form(...)):
     from yoraito_tax.workpapers import build_checklist, match_documents, detect_wrong_year_documents, detect_duplicate_documents, save_workpapers
     checklist = build_checklist(return_id, income_items, docs)
     checklist = match_documents(checklist, docs)
-    wrong_year = detect_wrong_year_documents(checklist, docs, 2025)
+    wrong_year = detect_wrong_year_documents(checklist, docs, store.return_year(return_id) or season_year())
     duplicates = detect_duplicate_documents(docs)
     save_workpapers(store, return_id, checklist)
     store.close()
@@ -828,7 +832,7 @@ def api_validate_efile(return_id: str = Form(...)):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "port": int(os.environ.get("YORAITO_PORT", DEFAULT_PORT))}
+    return {"status": "ok", "port": int(os.environ.get("YORAITO_PORT", DEFAULT_PORT)), "season_year": season_year()}
 
 
 INSTALL_KEY_APP = "yoraito-tax"

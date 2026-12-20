@@ -102,8 +102,8 @@ def test_estimates_say_so():
 
 
 def test_later_years_are_marked_estimate():
-    r = state_return("CA", "single", 60000, 45000, tax_year=2026)
-    assert r["status"] == "estimate" and r["notes"].startswith("2025 state figures are used for 2026")
+    r = state_return("CA", "single", 60000, 45000, tax_year=2027)
+    assert r["status"] == "estimate" and r["notes"].startswith("2026 state figures are used for 2027")
 
 
 def test_the_earlier_interface_still_works():
