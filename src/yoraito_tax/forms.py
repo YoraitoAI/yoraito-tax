@@ -376,6 +376,25 @@ SCHEDULE_FIELDS["schedule_1a"][2026] = {
     "descriptions": {},
 }
 SCHEDULE_FILES["schedule_1a"][2026] = "f1040s1a_2026.pdf"
+# Schedule E (2026): line 13 is now 13a (vehicle loan) and 13b (other interest); the fields were renamed and Part II
+# moved down page 2 (lines 24-26 moved to page 2 and line 41 to page 3). The lines the app fills mean the same.
+SCHEDULE_FIELDS["schedule_e"][2026] = {
+    "name": _P1 + "f1_1[0]", "ssn": _P1 + "f1_2[0]",
+    "lines": {"3.A": _P1 + "Table_Income[0].Line3[0].f1_28[0]", "4.A": _P1 + "Table_Income[0].Line4[0].f1_31[0]",
+              "19.A": _P1 + "Table_Expenses[0].Line19[0].f1_83[0]", "20.A": _P1 + "Table_Expenses[0].Line20[0].f1_86[0]",
+              "21.A": _P1 + "Table_Expenses[0].Line21[0].f1_89[0]", "22.A": _P1 + "Table_Expenses[0].Line22[0].f1_92[0]",
+              "23a": _P1 + "f1_95[0]", "23b": _P1 + "f1_96[0]", "23e": _P1 + "f1_99[0]", "24": _P2 + "f2_3[0]",
+              "25": _P2 + "f2_4[0]", "26": _P2 + "f2_5[0]",
+              **{f"28.{row}.{col}": _P2 + f"Table_Line28g-k[0].Row{row}[0].f2_{18 + 5 * r + c}[0]"
+                 for r, row in enumerate("ABCD") for c, col in enumerate("ghijk")},
+              "29a.h": _P2 + "f2_39[0]", "29a.k": _P2 + "f2_42[0]", "29b.g": _P2 + "f2_43[0]",
+              "29b.i": _P2 + "f2_45[0]", "29b.j": _P2 + "f2_46[0]", "30": _P2 + "f2_48[0]", "31": _P2 + "f2_49[0]",
+              "32": _P2 + "f2_50[0]", "41": _P3 + "f3_4[0]"},
+    "texts": {"19.desc": _P1 + "Table_Expenses[0].Line19[0].f1_82[0]",
+              **{f"28.{row}.name": _P2 + f"Table_Line28a-f[0].Row{row}[0].f2_{6 + 3 * r}[0]" for r, row in enumerate("ABCD")}},
+    "descriptions": {},
+}
+SCHEDULE_FILES["schedule_e"][2026] = "f1040se_2026.pdf"
 _HAND_MAPPED = {kind: set(years) for kind, years in SCHEDULE_FIELDS.items()}     # before the carried maps are added
 
 

@@ -727,3 +727,17 @@ def test_2026_schedule_1a_uses_the_renumbered_lines(tmp_path):
     assert values["Schedule1A_form1[0]." + f["lines"]["44"]] == "30,000"
     assert values["Schedule1A_form1[0]." + f["texts"]["28a.vin"]] == "1HGCM82633A004352"
     assert not any(n.startswith("Schedule 1-A line 28:") for n in done["to_complete"])    # the VIN was given
+
+
+def test_fill_the_2026_schedule_e(tmp_path):
+    items = [{"type": "wages", "amount": 70000}, {"type": "rental", "amount": 18000},
+             {"type": "k1_ordinary_income", "amount": 5000, "description": "Oak Partners (K-1)"},
+             {"type": "k1_rental", "amount": -2000, "description": "Elm LP (K-1)"}]
+    form = form_1040(calculate_full_return("single", items, [], [], rental_expenses=6000, tax_year=2026), items)
+    done = fill_1040(form, {"first_name": "Sam", "last_name": "Example", "digital_assets": False}, str(tmp_path / "r.pdf"))
+    values = {k: v.get("/V") for k, v in PdfReader(done["path"]).get_fields().items()}
+    e, f = "ScheduleE_topmostSubform[0].", SCHEDULE_FIELDS["schedule_e"][2026]
+    # rents 18,000 - expenses 6,000 = 12,000; K-1s: 5,000 nonpassive income, 2,000 passive loss; line 41 = 15,000
+    assert values[e + f["lines"]["3.A"]] == "18,000" and values[e + f["lines"]["26"]] == "12,000"
+    assert values[e + f["lines"]["28.A.k"]] == "5,000" and values[e + f["lines"]["28.B.g"]] == "2,000"
+    assert values[e + f["texts"]["28.A.name"]] == "Oak Partners" and values[e + f["lines"]["41"]] == "15,000"
