@@ -707,3 +707,23 @@ def test_2026_form_8962_repays_all_excess_on_line_27(tmp_path):
     done = fill_1040(form, {"first_name": "Kim", "last_name": "Example", "digital_assets": False},
                      str(tmp_path / "r.pdf"))
     assert "form_8962" in done["forms"]
+
+
+def test_2026_schedule_1a_uses_the_renumbered_lines(tmp_path):
+    items = [{"type": "wages", "amount": 120000}]
+    result = calculate_full_return("married_filing_jointly", items, [], [], qualified_tips=8000, qualified_overtime=6000,
+                                   car_loan_interest=4000, age_65_plus=True, spouse_65_plus=True, tax_year=2026)
+    form = form_1040(result, items)
+    lines = {k: v["amount"] for k, v in form["schedules"]["schedule_1a"]["lines"].items()}
+    assert (lines["4a.v"], lines["9"], lines["15"]) == (8000, 8000, 8000)               # tips
+    assert (lines["16a.iii"], lines["21"], lines["27"]) == (6000, 6000, 6000)           # overtime
+    assert (lines["28a.iii"], lines["30"], lines["36"]) == (4000, 4000, 4000)           # car loan interest
+    assert (lines["42a"], lines["42b"], lines["43"]) == (6000, 6000, 12000)             # seniors
+    assert lines["44"] == 30000 == form["lines"]["13a"]["amount"] == result["schedule_1a"]["total"]
+    done = fill_1040(form, {"first_name": "Ada", "last_name": "Example", "digital_assets": False,
+                            "vehicle_vin": "1HGCM82633A004352"}, str(tmp_path / "r.pdf"))
+    values = {k: v.get("/V") for k, v in PdfReader(done["path"]).get_fields().items()}
+    f = SCHEDULE_FIELDS["schedule_1a"][2026]
+    assert values["Schedule1A_form1[0]." + f["lines"]["44"]] == "30,000"
+    assert values["Schedule1A_form1[0]." + f["texts"]["28a.vin"]] == "1HGCM82633A004352"
+    assert not any(n.startswith("Schedule 1-A line 28:") for n in done["to_complete"])    # the VIN was given
