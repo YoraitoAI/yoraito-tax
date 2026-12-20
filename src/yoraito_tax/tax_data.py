@@ -46,6 +46,14 @@ _NOT_INDEXED = {
     "capital_loss_limit": {MFS: 1500, "other": 3000},
 }
 
+# P.L. 119-21, from tax year 2026 (not indexed). A year without these keys (2025) has none of the three rules.
+# § 170(p) (§ 70424): a return that does not itemize deducts cash gifts to charity, up to $1,000 ($2,000 joint),
+# on Form 1040 line 12f. § 170(b)(1)(I) (§ 70425): an itemizer's gifts count only above 0.5% of the contribution
+# base (AGI). § 68 (§ 70111): itemized deductions are reduced by 2/37 of the lesser of the deductions and taxable
+# income (before this rule, plus the deductions) above the start of the 37% bracket.
+_CHARITABLE_2026 = {"nonitemizer_max": {MFJ: 2000, QSS: 1000, "other": 1000}, "itemizer_floor_rate": "0.005"}
+_ITEMIZED_LIMITATION_2026 = {"rate": "2/37"}
+
 # § 25A: education credits (not indexed since 2021): AOTC 100% of the first $2,000 and 25% of the next $2,000 per
 # student, 40% refundable; lifetime learning 20% of up to $10,000 per return; both phased out over MAGI ranges.
 _EDUCATION = {"aotc_first": 2000, "aotc_second": 2000, "aotc_second_rate": "0.25", "aotc_refundable_rate": "0.40",
@@ -205,6 +213,8 @@ TAX_YEAR_DATA: dict[int, dict[str, Any]] = {
         "ira": {"limit": 7500, "catch_up_50": 1100},                         # Notice 2025-67
         "kiddie_tax_unearned": 1350,         # § 4.02
         "schedule_1a": _SCHEDULE_1A,
+        "charitable": _CHARITABLE_2026,
+        "itemized_limitation": _ITEMIZED_LIMITATION_2026,
         **_NOT_INDEXED,
     },
 }

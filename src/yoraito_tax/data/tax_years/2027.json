@@ -389,5 +389,16 @@
   "capital_loss_limit": {
     "married_filing_separately": 1500,
     "other": 3000
+  },
+  "charitable": {
+    "nonitemizer_max": {
+      "married_filing_jointly": 2000,
+      "qualifying_surviving_spouse": 1000,
+      "other": 1000
+    },
+    "itemizer_floor_rate": "0.005"
+  },
+  "itemized_limitation": {
+    "rate": "2/37"
   }
 }

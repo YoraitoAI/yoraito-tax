@@ -317,7 +317,7 @@ _CARRIED = {
 }
 _STATUTORY_COPIED = ("niit_threshold", "additional_medicare_threshold", "niit_rate", "additional_medicare_rate",
                      "se_social_security_rate", "se_medicare_rate", "se_net_earnings_factor", "se_minimum_net_earnings",
-                     "capital_loss_limit", "education", "schedule_1a")
+                     "capital_loss_limit", "education", "schedule_1a", "charitable", "itemized_limitation")
 
 
 # Groups a document gives only part of: the rest of the group is statutory and is kept.
