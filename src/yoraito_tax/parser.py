@@ -13,6 +13,7 @@ not checked against the document.
 from __future__ import annotations
 
 import json
+import re
 
 from .models import DocumentType
 from .llm import get_llm_call
@@ -294,6 +295,30 @@ def parse_1099_nec(text: str) -> dict:
     return _extract_with_fallback(text, DocumentType.FORM_1099_NEC)
 
 
+# Where a form states the tax year it is for. A continuous-use form (1099-INT, -DIV, -MISC, -NEC, -G, 1098) prints only
+# its revision ("Rev. January 2024") and leaves "For calendar year 20__" for the payer to fill in, so its year is read
+# only from that box; revision years and dates elsewhere on a form are never taken as the tax year.
+_FORM_YEAR = [
+    re.compile(r"Wage and Tax Statement\s*(20\d\d)\b"),                              # W-2
+    re.compile(r"[Ff]or calendar year\s*(20\d\d)\b"),                                # K-1, a filled 1099 box
+    re.compile(r"[Ff]or calendar year\s*20\s*\|?\s*(\d\d)\b"),                        # "For calendar year 20 25"
+    re.compile(r"OMB No\.?\s*[\d-]+\s*\|?\s*(20\d\d)\b"),                           # 1099-R, 1098-E, 1098-T, 1099-B
+    re.compile(r"Schedule K-1\s*(?:\(Form \d+\)\s*)?(20\d\d)\b"),                    # K-1
+    re.compile(r"BENEFIT STATEMENT\s*\|?\s*(20\d\d)\b"),                               # SSA-1099
+    re.compile(r"Benefits Paid in\s*(20\d\d)\b"),                                    # SSA-1099
+]
+
+
+def form_year(text: str) -> int | None:
+    """The tax year a form says it is for, or None when it does not say (a continuous-use form left blank)."""
+    for pattern in _FORM_YEAR:
+        match = pattern.search(text or "")
+        if match:
+            value = match.group(1)
+            return int(value) if len(value) == 4 else 2000 + int(value)
+    return None
+
+
 def parse_pdf(path: str, names: list[str] | None = None) -> tuple:
     """Parse a PDF tax document. Returns (doc_type, extracted_data).
 
@@ -314,6 +339,9 @@ def parse_pdf(path: str, names: list[str] | None = None) -> tuple:
     boxes = extract_boxes(path, doc_type.value)
     data: dict = {field: found["value"] for field, found in boxes.items()}
     data["_sources"] = boxes
+    year = form_year(text)
+    if year is not None:
+        data["_form_year"] = year  # checked against the return's year (assistant.checks)
     proposed: dict = {}
     # Ask a model only for boxes whose label is not on the page (a scan, another layout): a box whose label is printed
     # and has no value is empty, as most W-2 boxes 7 to 14 are
