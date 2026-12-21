@@ -29,7 +29,8 @@ def return_facts(store, return_id: str) -> dict:
     items = store.get_income_items(return_id)
     docs = store.conn.execute(
         "SELECT d.id, d.type, COALESCE(d.review_status, 'to_review'), "
-        "json_extract_string(d.extracted_data, '$._source_name') FROM documents d JOIN tax_returns r "
+        "json_extract_string(d.extracted_data, '$._source_name'), json_extract_string(d.extracted_data, '$._form_year') "
+        "FROM documents d JOIN tax_returns r "
         "ON r.taxpayer_id = d.taxpayer_id AND r.tax_year_id = d.tax_year_id WHERE r.id = ?", [return_id]).fetchall()
     facts = {
         "tax_year": result.get("tax_year"), "filing_status": result.get("filing_status"),
@@ -41,7 +42,8 @@ def return_facts(store, return_id: str) -> dict:
         if (compared := result.get("deduction_compared")) else None,
         "form_1040": {line: {"amount": e["amount"], "from": e["from"]} for line, e in form["lines"].items()},
         "schedules": sorted(form["schedules"]),
-        "documents": [{"doc_id": d[0], "type": d[1], "review": d[2], **({"file": d[3]} if d[3] else {})}
+        "documents": [{"doc_id": d[0], "type": d[1], "review": d[2], **({"file": d[3]} if d[3] else {}),
+                       **({"form_year": int(d[4])} if d[4] and str(d[4]).isdigit() else {})}
                       for d in docs],
         "to_complete": form["to_complete"],
     }
@@ -62,12 +64,27 @@ def return_facts(store, return_id: str) -> dict:
     return facts
 
 
+def _eitc_investment_limit(year) -> int:
+    """The EITC investment income limit for the return's year, from the year's own figures (11,950 for 2025)."""
+    try:
+        from .tax_data import year_data
+        return int(year_data(int(year))["eitc"]["investment_income_limit"])
+    except (KeyError, TypeError, ValueError):  # an unknown year keeps the long-standing 2025 figure
+        return 11950
+
+
 def checks(result: dict, form: dict, documents: list[dict], items: list[dict]) -> list[str]:
     """Checks worked out by code, without a model: what a preparer should look at before filing."""
     notes = []
     to_review = [d["doc_id"] for d in documents if d["review"] != "reviewed"]
     if to_review:
         notes.append(f"{len(to_review)} document(s) still to review: {', '.join(to_review)}.")
+    year = result.get("tax_year")
+    # A form for another year (last year's W-2 uploaded to this year's return): its amounts are not this year's.
+    for d in documents:
+        if year and d.get("form_year") and d["form_year"] != year:
+            notes.append(f"{d.get('file') or d['doc_id']} is a {d['form_year']} form, but this is a {year} return: "
+                         f"use the {year} form, or remove it.")
     typed = [i for i in items if i.get("type") not in ("withholding", "estimated_payment") and not i.get("source_doc_id")]
     if typed:
         notes.append(f"{len(typed)} income item(s) have no source document: "
@@ -80,13 +97,14 @@ def checks(result: dict, form: dict, documents: list[dict], items: list[dict]) -
         notes.append("Tax is owed: check estimated payments (1040 line 26) and a possible underpayment penalty "
                      "(Form 2210).")
     credits = result.get("credits") or {}
-    if credits.get("earned_income_credit") and (credits.get("investment_income") or 0) > 11950:
-        notes.append("EITC with investment income over the 2025 limit of $11,950: check eligibility.")
+    limit = _eitc_investment_limit(year)
+    if credits.get("earned_income_credit") and (credits.get("investment_income") or 0) > limit:
+        notes.append(f"EITC with investment income over the {year or 2025} limit of ${limit:,}: check eligibility.")
     if result.get("itemized_deduction") and (result.get("itemized_deduction") or 0) > 0.5 * (result.get("agi") or 1):
         notes.append("Itemized deductions are more than half of AGI: keep the records for Schedule A.")
     state = result.get("state_info") or {}
     if state.get("status") == "estimate" and state.get("type") != "none":
-        notes.append(f"{state.get('name')} tax is an estimate (its 2025 figures are not yet checked against the "
+        notes.append(f"{state.get('name')} tax is an estimate (its {year or 2025} figures are not yet checked against the "
                      "state's instructions): review it before filing the state return.")
     return notes + [n for n in form.get("to_complete", []) if n not in notes]
 
