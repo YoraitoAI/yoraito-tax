@@ -70,7 +70,14 @@ def items_from_document(data: dict, return_id: str, doc_id: str, accept_proposal
     add("royalties", data.get("royalties"), f"Royalties from {payer} (1099-MISC box 2)")
     add("other", data.get("other_income"), f"Other income from {payer} (1099-MISC box 3)")
     add("unemployment", data.get("unemployment"), f"Unemployment compensation from {payer} (1099-G box 1)")
-    add("pension", data.get("taxable_amount"), f"Taxable distribution from {payer} (1099-R box 2a; line 4b if an IRA)")
+    # 1099-R: an IRA/SEP/SIMPLE distribution is 1040 line 4, any other line 5. The taxable part (box 2a) is income; the
+    # gross (box 1) is not, but goes on line 4a or 5a when it differs from the taxable part
+    ira = bool(data.get("ira_sep_simple"))
+    code = f", code {data['distribution_code']}" if data.get("distribution_code") else ""
+    add("retirement" if ira else "pension", data.get("taxable_amount"),
+        f"Taxable distribution from {payer} (1099-R box 2a{code})")
+    add("ira_gross" if ira else "pension_gross", data.get("gross_distribution"),
+        f"Gross distribution from {payer} (1099-R box 1{code})")
     add("social_security", data.get("net_benefits"), "Social security benefits (SSA-1099 box 5)")
     add("tax_exempt_interest", data.get("tax_exempt_interest"), f"Tax-exempt interest from {payer} (1099-INT box 8)")
     add("k1_ordinary_income", data.get("ordinary_business_income"), f"Ordinary business income from {payer} (K-1 box 1)")

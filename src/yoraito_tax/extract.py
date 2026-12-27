@@ -123,6 +123,14 @@ TEXT_LABELS: dict[str, dict[str, str]] = {
     "1098": {"payer": "RECIPIENT'S/LENDER'S name"}, "1098_e": {"payer": "RECIPIENT'S/LENDER'S name"},
     "1098_t": {"payer": "FILER'S name"}, "k1": {"payer": "B Partnership's name"},
 }
+# Short codes printed in a box (field -> label): Form 1099-R box 7 says what kind of distribution it is (1 early,
+# 7 normal, G rollover, Q qualified Roth ...); the IRS label runs "7 Distribution / code(s)" over two lines
+CODE_LABELS: dict[str, dict[str, str]] = {"1099_r": {"distribution_code": "7 Distribution"}}
+# Checkboxes (field -> the label printed beside the box): Form 1099-R's IRA/SEP/SIMPLE box sends the distribution to
+# Form 1040 line 4 instead of line 5
+TICK_LABELS: dict[str, dict[str, str]] = {"1099_r": {"ira_sep_simple": "IRA/"}}
+_CODE = re.compile(r"^[0-9A-HJ-NP-Z]{1,2}$")                 # "7", "G", "1B" (IRS codes: no I or O)
+_TICKS = {"X", "x", "✓", "✔", "☒", "■"}
 _DATE = re.compile(r"^(\d{1,2}/\d{1,2}/\d{2,4}|\d{4}-\d{2}-\d{2}|various|inherited)$", re.I)
 
 _AMOUNT = re.compile(r"^\(?\$?-?(\d{1,3}(,\d{3})+|\d+)(\.\d{2})?\)?$")
@@ -185,7 +193,12 @@ def _find_label(lines: list[list[dict]], label: str) -> dict | None:
 def _value_near(words: list[dict], label: dict, want_id: bool, others: list[dict]) -> dict | None:
     """The amount (or identifier) in the label's box: to its right on the same line, else just below the label and
     starting near its left edge. A value on another label's line, to that label's right, is that label's."""
-    ok = (lambda w: bool(_EIN.match(w["text"]))) if want_id else (lambda w: _is_amount(w["text"]))
+    def zero(w):
+        # "$ 0" as the 1099-R prints a box that is zero (box 2a of a rollover or a qualified Roth distribution): an
+        # amount, though a lone "0" is not otherwise taken for one
+        return w["text"] in ("0", "0.00") and any(o["text"] == "$" and abs(o["top"] - w["top"]) <= 3
+                                                   and 0 <= w["x0"] - o["x1"] <= 15 for o in words)
+    ok = (lambda w: bool(_EIN.match(w["text"]))) if want_id else (lambda w: _is_amount(w["text"]) or zero(w))
 
     def claimed(w):
         return any(abs(w["top"] - o["top"]) <= 4 and o["x1"] < w["x0"] <= o["x1"] + 160 for o in others)
@@ -260,6 +273,69 @@ def _text_under(words: list[dict], label: dict, others: list[dict], date: bool) 
     return {**first, "text": text}
 
 
+def _code_under(words: list[dict], label: dict) -> dict | None:
+    """A short code written in a label's box (Form 1099-R box 7): a form field's value, else the printed code below."""
+    near = [w for w in words if label["top"] - 2 <= w["top"] <= label["bottom"] + 30
+            and label["x0"] - 10 <= w["x0"] <= label["x0"] + 45 and _CODE.match(str(w["text"]).strip().upper())
+            and not (abs(w["top"] - label["top"]) <= 3 and w["x0"] <= label["x0"] + 3)]   # the box number itself
+    fields = [w for w in near if w.get("field")]
+    found = fields or [w for w in near if w["top"] > label["bottom"] - 1]
+    return min(found, key=lambda w: (w["top"], w["x0"])) if found else None
+
+
+def _tick_words(path: str) -> dict[int, list[dict]]:
+    """Ticked checkboxes of a fillable PDF, as an "X" word at the box's position (page index -> words)."""
+    try:
+        from pypdf import PdfReader
+        reader = PdfReader(path)
+    except Exception:
+        return {}
+    out: dict[int, list[dict]] = {}
+    for index, page in enumerate(reader.pages):
+        height = float(page.mediabox.height)
+        for annot in page.get("/Annots") or []:
+            a = annot.get_object()
+            if a.get("/Subtype") != "/Widget" or a.get("/AS") in (None, "/Off"):
+                continue
+            x0, y0, x1, y1 = (float(v) for v in a["/Rect"])
+            out.setdefault(index, []).append({"text": "X", "x0": min(x0, x1), "x1": max(x0, x1),
+                                              "top": height - max(y0, y1), "bottom": height - min(y0, y1),
+                                              "field": True})
+    return out
+
+
+def extract_codes_and_ticks(path: str, doc_type: str, typed: dict | None = None) -> dict[str, dict]:
+    """A form's short codes and ticked boxes (CODE_LABELS, TICK_LABELS), field -> {value, quote, page, method}. A box
+    that is not ticked gives nothing."""
+    import pdfplumber
+    codes, ticks = CODE_LABELS.get(doc_type, {}), TICK_LABELS.get(doc_type, {})
+    if not codes and not ticks:
+        return {}
+    typed = _field_words(path) if typed is None else typed
+    ticked = _tick_words(path) if ticks else {}
+    found: dict[str, dict] = {}
+    with pdfplumber.open(path) as pdf:
+        for index, page in enumerate(pdf.pages):
+            words = page.extract_words(keep_blank_chars=False, use_text_flow=False)
+            lines = _lines(words)
+            for field, label in codes.items():
+                where = field not in found and _find_label(lines, label)
+                hit = where and _code_under(words + typed.get(index, []), where)
+                if hit:
+                    found[field] = {"value": str(hit["text"]).strip().upper(), "quote": f"{where['text']} {hit['text']}",
+                                    "page": index + 1, "method": "form_field" if hit.get("field") else "text"}
+            for field, label in ticks.items():
+                where = field not in found and _find_label(lines, label)
+                if not where:
+                    continue
+                marks = [w for w in words + ticked.get(index, []) if w["text"] in _TICKS
+                         and where["x0"] - 15 <= w["x0"] <= where["x1"] + 25 and where["top"] - 6 <= w["top"] <= where["top"] + 40]
+                if marks:
+                    found[field] = {"value": True, "quote": f"{where['text']} box ticked", "page": index + 1,
+                                    "method": "form_field" if marks[0].get("field") else "text"}
+    return found
+
+
 def extract_text_fields(path: str, doc_type: str, typed: dict | None = None) -> dict[str, dict]:
     """The payer's name and (1099-B) the sale's description and dates, field -> {value, quote, page, method}."""
     import pdfplumber
@@ -307,6 +383,8 @@ def extract_boxes(path: str, doc_type: str) -> dict[str, dict]:
                 found[field] = {"value": value, "quote": f"{where['text']} {hit['text']}", "page": index + 1,
                                 "method": "form_field" if hit.get("field") else "text"}
     for field, value in extract_text_fields(path, doc_type, typed).items():
+        found.setdefault(field, value)
+    for field, value in extract_codes_and_ticks(path, doc_type, typed).items():
         found.setdefault(field, value)
     return found
 
