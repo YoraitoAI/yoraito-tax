@@ -121,6 +121,32 @@ def test_where_tesseract_is_found(tmp_path, monkeypatch):
     assert ocr.tesseract_path() is None and not ocr.available()
 
 
+def test_the_installer_s_own_tesseract_comes_first_and_reads_its_own_language_data(tmp_path, monkeypatch):
+    import os
+    import subprocess
+    import sys
+    bundle = tmp_path / "tesseract"
+    exe = bundle / ("tesseract.exe" if os.name == "nt" else "tesseract")
+    bundle.mkdir()
+    exe.write_bytes(b"")
+    monkeypatch.delenv("YORAITO_TESSERACT")
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)      # as in the packaged backend
+    monkeypatch.setattr(ocr.shutil, "which", lambda name: r"C:\elsewhere\tesseract.exe")
+    assert ocr.tesseract_path() == str(exe)                                    # before one on the PATH
+    seen = []
+    monkeypatch.setattr(ocr.subprocess, "run", lambda args, **kw: seen.append(args) or
+                        subprocess.CompletedProcess(args, 0, stdout="level\tleft\ttop\twidth\theight\tconf\ttext\n"))
+    ocr.page_words(_scan(tmp_path / "s.pdf"), 0)
+    calls = [list(call) for call in seen if isinstance(call, (list, tuple)) and call
+             and str(call[0]).lower().endswith(("tesseract.exe", "tesseract"))]
+    assert calls and calls[-1][3:5] == ["--tessdata-dir", str(bundle / "tessdata")]
+    monkeypatch.setenv("YORAITO_TESSERACT", "none")                            # the setting still wins
+    assert ocr.tesseract_path() is None
+    monkeypatch.delenv("YORAITO_TESSERACT")
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "nothing"), raising=False)
+    assert ocr.tesseract_path() == r"C:\elsewhere\tesseract.exe"             # no copy shipped: as before
+
+
 def test_the_arithmetic_check_on_a_w2():
     from yoraito_tax.parser import _w2_arithmetic
     assert _w2_arithmetic({"ss_wages": 29513, "ss_withheld": 1830, "medicare_wages": 29513, "medicare_withheld": 428}) == []

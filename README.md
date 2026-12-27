@@ -12,6 +12,10 @@ reviewed against the source documents and the IRS instructions before it is used
 - **Documents:** W-2, 1099-INT, 1099-DIV, 1099-NEC, 1099-MISC, 1099-G, 1099-R, 1099-B, 1098,
   1098-E, 1098-T, SSA-1099 and Schedule K-1. Each box is read with the words it was found under and
   the page. A correction is kept with the document and the return is recalculated.
+- **Scans and unreadable PDFs:** a page whose text cannot be read is read from its image with Tesseract
+  OCR, on this computer. The Windows installer ships Tesseract; from source, install it yourself (or set
+  `YORAITO_TESSERACT` to its path, or `none` to turn OCR off). A value read this way is a proposal and counts
+  only once a person accepts it.
 - **Form 1040 and schedules:** Schedules 1, 2, 3, A, B, C, D, E, SE and 1-A, plus Forms 8812, 8863,
   8880, 8949, 8959, 8960, 8962, 6251 and 8995.
 - **Evidence:** every Form 1040 line links to its source document or calculation. The evidence pack
@@ -56,6 +60,13 @@ reviewed against the source documents and the IRS instructions before it is used
 Download the installer from the release page. It installs for the current user, needs no
 administrator rights, and keeps data under `%USERPROFILE%\.yoraito\tax`. The installer is unsigned,
 so Windows may show a one-time SmartScreen warning: **More info**, then **Run anyway**.
+
+### Building the installer
+
+`desktop/fetch_tesseract.py` puts Tesseract OCR in `desktop/stage/tesseract/` first (it downloads the pinned
+UB Mannheim build, checks its SHA-256 and unpacks it with 7-Zip, or copies from `--from-dir` an install of the
+same version), then `desktop/build_desktop.py` builds the installer. The release workflow runs both. The
+licences of everything shipped with Tesseract are in `desktop/packaging/tesseract/`.
 
 ### From source
 

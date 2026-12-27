@@ -1,0 +1,55 @@
+Tesseract OCR, as shipped with Yoraito Tax for Windows
+=====================================================
+
+Yoraito Tax reads PDF pages whose text cannot be read (scans, and fonts with no map back to letters) with the
+Tesseract OCR program in this folder. Yoraito runs it as a separate program; it is not part of Yoraito's own code.
+
+These files are unmodified copies from UB Mannheim's Windows build of Tesseract 5.4.0.20240606:
+  https://github.com/UB-Mannheim/tesseract/releases/tag/v5.4.0.20240606
+  installer tesseract-ocr-w64-setup-5.4.0.20240606.exe,
+  SHA-256 c885fff6998e0608ba4bb8ab51436e1c6775c2bafc2559a19b423e18678b60c9
+Only the program, the libraries it loads, the English language data and the output configs are included.
+
+Components and their licences (full texts in licenses/):
+
+  tesseract.exe, libtesseract-5.dll, tessdata/   Tesseract OCR          Apache-2.0      tesseract-Apache-2.0.txt
+  libleptonica-6.dll                             Leptonica              BSD-2-Clause    leptonica.txt
+  libarchive-13.dll                              libarchive             BSD-2-Clause    libarchive.txt
+  libb2-1.dll                                    BLAKE2 (libb2)         CC0-1.0         libb2-CC0.txt
+  libbz2-1.dll                                   bzip2                  bzip2-1.0.6     bzip2.txt
+  libcrypto-3-x64.dll                            OpenSSL 3              Apache-2.0      openssl-Apache-2.0.txt
+  libdeflate.dll                                 libdeflate             MIT             libdeflate.txt
+  libexpat-1.dll                                 Expat                  MIT             expat.txt
+  libgcc_s_seh-1.dll, libstdc++-6.dll            GCC runtime libraries  GPL-3.0 with the GCC Runtime Library
+                                                                        Exception 3.1   GPL-3.0.txt,
+                                                                                        gcc-runtime-exception.txt
+  libgif-7.dll                                   GIFLIB                 MIT             giflib.txt
+  libiconv-2.dll                                 GNU libiconv           LGPL-2.1+       LGPL-2.1.txt,
+                                                                                        libiconv-README.txt
+  libjbig-0.dll                                  JBIG-KIT               GPL-2.0+        GPL-2.0.txt,
+                                                                                        jbigkit-README.txt
+  libjpeg-8.dll                                  libjpeg-turbo          IJG, BSD-3      libjpeg-turbo.md
+  libLerc.dll                                    LERC                   Apache-2.0      lerc-Apache-2.0.txt
+  liblz4.dll                                     LZ4                    BSD-2-Clause    lz4.txt
+  liblzma-5.dll                                  XZ Utils (liblzma)     0BSD            xz.txt
+  libopenjp2-7.dll                               OpenJPEG               BSD-2-Clause    openjpeg.txt
+  libpng16-16.dll                                libpng                 libpng-2.0      libpng.txt
+  libsharpyuv-0.dll, libwebp-7.dll,
+  libwebpmux-3.dll                               libwebp                BSD-3-Clause    libwebp.txt
+  libtiff-6.dll                                  LibTIFF                libtiff         libtiff.md
+  libwinpthread-1.dll                            mingw-w64 winpthreads  MIT and BSD     winpthreads.txt
+  libzstd.dll                                    Zstandard              BSD-3-Clause    zstd.txt
+  zlib1.dll                                      zlib                   Zlib            zlib.txt
+
+Source code
+-----------
+The libraries were built by UB Mannheim from MSYS2's MINGW64 packages. Their source code is available from:
+  Tesseract and the build:   https://github.com/UB-Mannheim/tesseract
+  The MSYS2 packages:        https://github.com/msys2/MINGW-packages and https://repo.msys2.org/mingw/sources/
+  JBIG-KIT (GPL-2.0+):       https://www.cl.cam.ac.uk/~mgk25/jbigkit/
+  GNU libiconv (LGPL-2.1+):  https://ftp.gnu.org/pub/gnu/libiconv/
+For the GPL- and LGPL-licensed libraries above, Yoraito will also provide the corresponding source code on request,
+for at least three years from the release that shipped them: open an issue at
+https://github.com/YoraitoAI/yoraito-tax/issues.
+
+You may replace these libraries with your own builds of compatible versions: they are ordinary DLLs in this folder.

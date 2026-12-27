@@ -42,6 +42,10 @@
       [
         "src/yoraito_tax/data",
         "yoraito_tax/data"
+      ],
+      [
+        "desktop/stage/tesseract",
+        "tesseract"
       ]
     ],
     "hiddenImports": [

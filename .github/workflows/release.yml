@@ -21,6 +21,8 @@ jobs:
           node-version: "22"
       - name: Install
         run: uv sync --frozen --group dev
+      - name: Fetch Tesseract OCR (pinned, hash-checked; shipped with the backend)
+        run: uv run --frozen --no-sync python desktop/fetch_tesseract.py
       - name: Build the Windows installer
         run: uv run --frozen --no-sync python desktop/build_desktop.py
       - name: Smoke-test the packaged backend
@@ -40,6 +42,26 @@ jobs:
           }
           if (-not $ok) { Stop-Process -Id $p.Id -Force; throw "The packaged backend did not answer /api/health." }
           Stop-Process -Id $p.Id -Force
+          $tess = "desktop\stage\backend\tax-backend\_internal\tesseract\tesseract.exe"
+          if (-not (Test-Path $tess)) { throw "Tesseract was not packaged: $tess" }
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $out = & $tess --version 2>&1       # all of it first: cutting the pipeline short would stop the program
+          $code = $LASTEXITCODE
+          $version = ($out | Select-Object -First 1)
+          if ($code -ne 0 -or "$version" -notmatch "5\.4\.0\.20240606") { throw "The packaged Tesseract did not start ($code): $out" }
+          Write-Host "Packaged $version"
+      - name: Add Tesseract's notices to the release's third-party notices
+        shell: pwsh
+        run: |
+          $notices = "release\THIRD-PARTY-NOTICES.txt"
+          if (Test-Path $notices) {
+            Add-Content -Path $notices -Encoding utf8 -Value "`n`n"
+            Get-Content desktop\packaging\tesseract\NOTICE.txt -Encoding utf8 | Add-Content -Path $notices -Encoding utf8
+            Get-ChildItem desktop\packaging\tesseract\licenses | ForEach-Object {
+              Add-Content -Path $notices -Encoding utf8 -Value "`n----- licenses/$($_.Name) -----`n"
+              Get-Content $_.FullName -Encoding utf8 | Add-Content -Path $notices -Encoding utf8
+            }
+          }
       - name: Upload the installer
         uses: actions/upload-artifact@v4
         with:
