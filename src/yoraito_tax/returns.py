@@ -103,9 +103,11 @@ def ingest_document(store, path: str, taxpayer_id: str, year: int, accept_propos
     return _summary(doc.id, doc.type.value, row[0] if row else None, data, items, deductions, "to_review")
 
 
-def review_document(store, doc_id: str, accept: list[str] | bool = False, corrections: dict | None = None) -> dict:
-    """The review step: accept proposals (field names, or True for all), correct values ({field: value}), and rebuild
-    the document's entries in the return from what the person confirmed. The document is then marked reviewed."""
+def review_document(store, doc_id: str, accept: list[str] | bool = False, corrections: dict | None = None,
+                    unaccept: list[str] | None = None) -> dict:
+    """The review step: accept proposals (field names, or True for all), correct values ({field: value}), take back an
+    earlier acceptance (unaccept), and rebuild the document's entries in the return from what the person confirmed.
+    The document is then marked reviewed."""
     doc = store.get_document(doc_id)
     if doc is None:
         raise ValueError(f"Document {doc_id} not found")
@@ -120,6 +122,14 @@ def review_document(store, doc_id: str, accept: list[str] | bool = False, correc
         accepted = data.get("_proposed", {}) if accept is True else \
             {f: p for f, p in data.get("_proposed", {}).items() if f in accept}
         data["_accepted"] = sorted(set(data.get("_accepted", [])) | set(accepted))
+    if unaccept:   # taken back: no longer accepted, and a value typed over a proposal no longer stands either
+        data["_accepted"] = sorted(set(data.get("_accepted", [])) - set(unaccept))
+        typed = dict(data.get("_corrections", {}))
+        for f in unaccept:
+            if f in data.get("_proposed", {}) and f not in data.get("_sources", {}) and f in typed and f not in corrections:
+                typed.pop(f)
+                data.pop(f, None)
+        data["_corrections"] = typed
     store.delete_document_entries(doc_id)
     row = store.conn.execute("SELECT id FROM tax_returns WHERE taxpayer_id = ? AND tax_year_id = ?",
                              [doc["taxpayer_id"], doc["tax_year_id"]]).fetchone()

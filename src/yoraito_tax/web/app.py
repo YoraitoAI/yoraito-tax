@@ -647,17 +647,18 @@ def get_document(doc_id: str):
                                  "boxes": boxes,
                                  "file": data.get("_source_name"),
                                  "values": data.get("_sources", {}), "proposed": data.get("_proposed", {}),
-                                 "corrections": data.get("_corrections", {}),
+                                 "accepted": data.get("_accepted", []), "corrections": data.get("_corrections", {}),
                                  "warnings": data.get("_warnings", [])})
 
 
 @app.post("/api/documents/{doc_id}/review")
 def review_document_endpoint(doc_id: str, payload: dict = Body(default={})):
-    """The review step: {"accept": [field, ...] or true, "corrections": {field: value}}."""
+    """The review step: {"accept": [field, ...] or true, "corrections": {field: value}, "unaccept": [field, ...]}."""
     from yoraito_tax.returns import review_document
     store = TaxStore()
     try:
-        done = review_document(store, doc_id, payload.get("accept") or False, payload.get("corrections") or {})
+        done = review_document(store, doc_id, payload.get("accept") or False, payload.get("corrections") or {},
+                               payload.get("unaccept") or [])
     except ValueError as error:
         raise HTTPException(status_code=404, detail=str(error)) from None
     finally:

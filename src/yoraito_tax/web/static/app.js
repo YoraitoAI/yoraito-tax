@@ -1,5 +1,6 @@
 const money = v => v == null ? "" : (v < 0 ? "-" : "") + "$" + Math.abs(Math.round(v)).toLocaleString("en-US");
-const plain = v => v == null ? "" : Number(v).toLocaleString("en-US");
+// numbers with thousands commas; a name or an EIN as it is (Number("Target Corporation") is NaN)
+const plain = v => v == null ? "" : typeof v === "number" || /^-?\d+(\.\d+)?$/.test(String(v)) ? Number(v).toLocaleString("en-US") : String(v);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const $ = id => document.getElementById(id);
 // A document type as the form is named: w2 -> W-2, k1 -> K-1, 1099_int -> 1099-INT, ssa_1099 -> SSA-1099
@@ -94,30 +95,38 @@ async function upload(files) {
   await loadReturns(current.id);
 }
 
+const PROPOSAL_METHOD = {ocr: "read by OCR: check it", model: "model", table: "table", form_field_name: "form field"};
+
 async function showReview(docId) {
   openDoc = docId;
   const d = await (await api(`/api/documents/${docId}`)).json();
-  const proposed = Object.entries(d.proposed), labels = Object.fromEntries(d.boxes || []);
+  const proposed = Object.entries(d.proposed), accepted = new Set(d.accepted || []), labels = Object.fromEntries(d.boxes || []);
   // The boxes read from the document, then any a person entered that the reader did not find
   const values = [...Object.entries(d.values),
-    ...Object.keys(d.corrections).filter(f => !(f in d.values)).map(f => [f, {value: "", quote: "entered by you", page: "—"}])];
+    ...Object.keys(d.corrections).filter(f => !(f in d.values) && !(f in d.proposed)).map(f => [f, {value: "", quote: "entered by you", page: "—"}])];
   const row = (f, value, quote, page) => `<tr><td>${esc(labels[f] || f.replaceAll("_", " "))}</td>
       <td class="num"><input type="text" data-field="${esc(f)}" value="${esc(value)}" aria-label="${esc(labels[f] || f)}"></td>
       <td class="quote">${esc(quote)}</td><td>${esc(page)}</td></tr>`;
-  const missing = () => (d.boxes || []).filter(([f]) => !document.querySelector(`[data-field="${CSS.escape(f)}"]`));
+  const missing = () => (d.boxes || []).filter(([f]) => !(f in d.proposed) && !document.querySelector(`[data-field="${CSS.escape(f)}"]`));
+  // a proposal counts once it was accepted as read or typed over (a correction); show it that way when reopened
+  const counted = f => accepted.has(f) || f in d.corrections;
+  const shown = f => String(plain(d.corrections[f] ? d.corrections[f].value : d.proposed[f].value));
   $("review").innerHTML = `<div class="review"><h4>Review ${esc(kind(d.type))} ${esc(docId)}${d.file ? ` · ${esc(d.file)}` : ""}</h4>
     ${(d.warnings || []).map(w => `<p class="note" role="alert">${esc(w)}</p>`).join("")}
     <table><thead><tr><th>Field</th><th class="num">Value</th><th>Found as</th><th>Page</th></tr></thead><tbody id="review-rows">
     ${values.map(([f, v]) => row(f, d.corrections[f] ? d.corrections[f].value : v.value, v.quote, v.page)).join("")
-      || `<tr id="no-values"><td colspan="4" class="src">No box values were found.</td></tr>`}
+      || `<tr id="no-values"><td colspan="4" class="src">${proposed.length
+        ? "No box values were read from the PDF's text: see the proposed values below." : "No box values were found."}</td></tr>`}
     </tbody></table>
     ${(d.boxes || []).length ? `<div class="row-end" style="justify-content:flex-start;gap:8px;margin-top:10px">
       <label for="add-box" class="src">Add a box the reader missed</label><select id="add-box"></select>
       <input type="text" id="add-value" aria-label="Amount for the box" placeholder="Amount as printed">
       <button class="btn small ghost" id="add-box-btn" type="button">Add</button></div>` : ""}
-    ${proposed.length ? `<h4 style="margin-top:14px">Proposed (not counted until you accept)</h4><table><tbody>
-      ${proposed.map(([f, p]) => `<tr><td><label><input type="checkbox" data-accept="${esc(f)}"> ${esc(f.replaceAll("_", " "))}</label></td>
-        <td class="num">${esc(plain(p.value))}</td><td class="quote">${esc(p.quote)}</td><td class="src">${esc(p.method)}</td></tr>`).join("")}</tbody></table>` : ""}
+    ${proposed.length ? `<h4 style="margin-top:14px">Proposed (not counted until you accept)</h4>
+      <p class="src">Tick a value to accept it as read, or type the right one (what you type counts). Untick one to stop counting it.</p><table><tbody>
+      ${proposed.map(([f, p]) => { const done = counted(f); return `<tr><td><label><input type="checkbox" data-accept="${esc(f)}"${done ? " checked" : ""}> ${esc(f.replaceAll("_", " "))}</label></td>
+        <td class="num"><input type="text" data-proposal="${esc(f)}" value="${esc(shown(f))}" aria-label="${esc(f)} (proposed)"></td>
+        <td class="quote">${esc(p.quote)}</td><td class="src">${esc(PROPOSAL_METHOD[p.method] || p.method)}${done ? (d.corrections[f] ? " · corrected, counted" : " · accepted, counted") : ""}</td></tr>`; }).join("")}</tbody></table>` : ""}
     <div class="row-end"><button class="btn" id="save-review">Mark reviewed</button></div></div>`;
   const fillMissing = () => { if ($("add-box")) $("add-box").innerHTML = missing().map(([f, label]) =>
     `<option value="${esc(f)}">${esc(label)}</option>`).join(""); };
@@ -137,9 +146,16 @@ async function showReview(docId) {
       const value = isNaN(Number(raw)) || raw === "" ? i.value : Number(raw);
       if (String(value) !== String(original)) corrections[i.dataset.field] = value;
     });
-    const accept = [...document.querySelectorAll("[data-accept]:checked")].map(c => c.dataset.accept);
+    // a proposal typed over is the person's value (a correction, which counts); one ticked as read is accepted
+    document.querySelectorAll("[data-proposal]").forEach(i => {
+      const raw = i.value.replace(/[$,]/g, "").trim(), was = shown(i.dataset.proposal);
+      if (i.value.trim() !== was && raw !== "") corrections[i.dataset.proposal] = isNaN(Number(raw)) ? i.value.trim() : Number(raw);
+    });
+    const accept = [...document.querySelectorAll("[data-accept]:checked")].map(c => c.dataset.accept).filter(f => !(f in corrections));
+    const unaccept = [...document.querySelectorAll("[data-accept]:not(:checked)")].map(c => c.dataset.accept)
+      .filter(f => counted(f) && !(f in corrections));
     await api(`/api/documents/${docId}/review`, {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({accept, corrections})});
+      body: JSON.stringify({accept, corrections, unaccept})});
     openDoc = null; toast("Reviewed"); await loadReturns(current.id);
   };
 }
