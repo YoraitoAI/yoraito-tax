@@ -163,7 +163,7 @@ def strip_debug(folder: Path, tool: str) -> None:
                              {k[0] for k in kept.keys() & after.keys() if kept[k] != after[k]})
             sys.exit(f"strip changed more than the debug sections of {path.name}: {', '.join(changed)}")
     after_size = sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
-    print(f"Removed the debug sections: {before / 1e6:.0f} MB -> {after_size / 1e6:.0f} MB; "
+    print(f"Removed the debug sections with {tool}: {before / 1e6:.0f} MB -> {after_size / 1e6:.0f} MB; "
           "code and data sections unchanged.")
 
 
