@@ -94,8 +94,9 @@ def checks(result: dict, form: dict, documents: list[dict], items: list[dict]) -
         name = d.get("file") or d["doc_id"]
         # Form 1099-R box 7 code 1: an early distribution with no exception the payer knows of
         if "1" in str(d.get("distribution_code", "")):
-            notes.append(f"{name}: Form 1099-R box 7 code 1, an early distribution. A 10% additional tax (Form 5329, "
-                         "Schedule 2 line 8) applies unless an exception does; this return does not figure it.")
+            notes.append(f"{name}: Form 1099-R box 7 code 1, an early distribution. The 10% additional tax is on "
+                         "Schedule 2 (no Form 5329 needed). If an exception applies, answer the question on it: the tax is "
+                         "then removed and Form 5329 is needed to claim the exception (not prepared here).")
         if d.get("taxable_blank"):
             notes.append(f"{name}: Form 1099-R box 2a is blank, so the payer did not figure the taxable amount. All of "
                          "box 1 is taxable unless the plan holds after-tax money (then use the Simplified Method).")

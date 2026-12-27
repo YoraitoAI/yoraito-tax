@@ -15,11 +15,11 @@ from datetime import datetime
 from pathlib import Path
 
 
-def _answers_needed(store, return_id: str, schedules: list[str]) -> list[str]:
-    from .returns import RETURN_QUESTIONS
+def _answers_needed(store, return_id: str, schedules: list[str], early_distribution: bool = False) -> list[str]:
+    from .returns import RETURN_QUESTIONS, question_applies
     answers = store.get_answers(return_id)
     return [key for key, form, _ in RETURN_QUESTIONS
-            if (form == "1040" or form in schedules) and answers.get(key) is None]
+            if question_applies(form, schedules, early_distribution) and answers.get(key) is None]
 
 
 def return_status(store, return_id: str) -> dict:
@@ -27,7 +27,7 @@ def return_status(store, return_id: str) -> dict:
     from .returns import stored_form_1040
     result, form = stored_form_1040(store, return_id)
     docs = store.get_return_documents(return_id)
-    questions = _answers_needed(store, return_id, list(form["schedules"]))
+    questions = _answers_needed(store, return_id, list(form["schedules"]), bool(result.get("early_distribution_base")))
     exported = store.get_answers(return_id).get("_exported_lines")
     lines = {k: e["amount"] for k, e in form["lines"].items()}
     if not docs:

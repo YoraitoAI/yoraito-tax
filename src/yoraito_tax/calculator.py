@@ -573,6 +573,8 @@ def calculate_full_return(
     qualified_overtime: float = 0.0,
     car_loan_interest: float = 0.0,
     spouse_65_plus: bool = False,
+    # 1099-R code 1: an exception to the 10% additional tax applies (Form 5329 is then needed to claim it)
+    early_distribution_exception: bool = False,
     spouse_blind: bool = False,
     claimed_as_dependent: bool = False,
     # Schedule 1 details
@@ -600,7 +602,7 @@ def calculate_full_return(
     # A 1099-R's gross distribution (box 1) is not income: its taxable part (box 2a) is.
     not_income = ("qualified_dividends", "capital_gain_distributions", "social_security_wages", "medicare_wages",
                   "social_security", "tax_exempt_interest", "short_term_gain", "long_term_gain",
-                  "ira_gross", "pension_gross")
+                  "ira_gross", "pension_gross", "early_distribution")
     total_income = sum(item.get("amount", 0) for item in income_items
                        if not is_payment(item) and item.get("type") not in not_income)
     qualified_dividends = sum(item.get("amount", 0) for item in income_items if item.get("type") == "qualified_dividends")
@@ -792,8 +794,16 @@ def calculate_full_return(
     if niit > 0:
         calculations.append({"line": "23", "description": "Net investment income tax (Form 8960)", "amount": niit})
 
+    # Schedule 2 line 8 (2026: line 5): 10% of the taxable part of an early distribution (1099-R code 1). With code 1
+    # shown and no exception claimed, Form 5329 is not required: the amount goes straight on the line and its box is
+    # checked (Form 5329 instructions; Pub. 575). An exception needs Form 5329, which this return does not prepare.
+    early_base = sum(item.get("amount", 0) for item in income_items if item.get("type") == "early_distribution")
+    early_tax = 0.0 if early_distribution_exception else round(early_base * 0.10, 2)
+    if early_tax > 0:
+        calculations.append({"line": "23", "description": "Additional tax on early distributions (10%)", "amount": early_tax})
+
     # Total tax before credits
-    total_tax_before_credits = federal_tax + aptc_repayment + amt + se_tax + additional_medicare + niit
+    total_tax_before_credits = federal_tax + aptc_repayment + amt + se_tax + additional_medicare + niit + early_tax
     calculations.append({"line": "24", "description": "Total tax", "amount": total_tax_before_credits})
 
     # Credits in the order of the form. Nonrefundable credits (line 19 CTC and ODC, Schedule 3 line 8) reduce only the
@@ -821,7 +831,7 @@ def calculate_full_return(
     if nonrefundable_child > 0:
         calculations.append({"line": "19", "description": "Child tax credit and credit for other dependents", "amount": nonrefundable_child})
     line22 = max(0.0, line18 - nonrefundable_child - nonrefundable_other)
-    other_taxes = se_tax + additional_medicare + niit
+    other_taxes = se_tax + additional_medicare + niit + early_tax
     total_tax = line22 + other_taxes
     calculations.append({"line": "24", "description": "Tax after credits", "amount": total_tax})
 
@@ -874,6 +884,8 @@ def calculate_full_return(
         "self_employment_tax": se_tax,
         "additional_medicare": additional_medicare,
         "niit": niit,
+        "early_distribution_tax": early_tax, "early_distribution_base": round(early_base, 2),
+        "early_distribution_exception": bool(early_distribution_exception and early_base),
         "total_tax_before_credits": total_tax_before_credits,
         "total_credits": total_credits,
         "credits": {"child_tax_credit": child_credit, "other_dependent_credit": kids["other_dependent_credit"],

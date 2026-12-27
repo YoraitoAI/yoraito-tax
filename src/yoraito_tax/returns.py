@@ -28,7 +28,17 @@ RETURN_QUESTIONS = [
     ("foreign_trust", "schedule_b", "Did you receive a distribution from, or were you the grantor of or transferor to, "
                                     "a foreign trust?"),
     ("qof_disposal", "schedule_d", "Did you dispose of any investment in a qualified opportunity fund?"),
+    ("early_distribution_exception", "early_distribution",
+     "A Form 1099-R shows code 1 (early distribution). Does an exception to the 10% additional tax apply, for example "
+     "disability, a series of equal payments, or medical costs over 7.5% of income? If yes, Form 5329 is needed and is "
+     "not prepared here."),
 ]
+
+def question_applies(form: str, schedules, early_distribution: bool = False) -> bool:
+    """A question is asked when the 1040 asks it, its schedule is on the return, or (the early distribution exception)
+    a Form 1099-R shows code 1, whether or not Schedule 2 is still needed once it is answered."""
+    return form == "1040" or form in schedules or (form == "early_distribution" and early_distribution)
+
 
 # Deduction types that come from documents (ingest.deductions_from_document) and go to calculator inputs, not to the
 # old flat deductions list.
@@ -164,6 +174,7 @@ def return_inputs(store, return_id: str, state: str = "") -> dict:
         "student_loan_interest": by_type.get("student_loan_interest", 0.0),
         "aotc_expenses": [round(v, 2) for v in tuition.values() if v > 0],
         "num_qualifying_children": children, "num_dependents": others,
+        "early_distribution_exception": store.get_answers(return_id).get("early_distribution_exception") is True,
         **_ages(store, taxpayer_id, year, filing_status),
     }
 

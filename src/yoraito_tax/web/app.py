@@ -44,7 +44,7 @@ def classic():
     return HTMLResponse(content=(static_dir / "classic.html").read_text(encoding="utf-8"))
 
 
-from yoraito_tax.returns import RETURN_QUESTIONS as QUESTIONS  # noqa: E402  (the questions no document answers)
+from yoraito_tax.returns import RETURN_QUESTIONS as QUESTIONS, question_applies  # noqa: E402  (the questions no document answers)
 
 
 @app.get("/api/returns")
@@ -91,7 +91,8 @@ def get_return(return_id: str):
     finally:
         store.close()
     questions = [{"key": k, "form": form, "text": text, "answer": answers.get(k)}
-                 for k, form, text in QUESTIONS if form == "1040" or form in facts["schedules"]]
+                 for k, form, text in QUESTIONS if question_applies(form, facts["schedules"], any(
+                     "1" in str(d.get("distribution_code") or "") for d in facts["documents"]))]
     facts["to_complete"] = [n for n in facts["to_complete"]
                             if not any(answers.get(k) is not None and k_word in n for k, k_word in (
                                 ("digital_assets", "Digital assets"), ("foreign_accounts", "Schedule B Part III"),
