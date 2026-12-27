@@ -104,6 +104,30 @@ def test_the_review_step(tmp_path):
     store.close()
 
 
+def test_a_box_the_reader_missed_can_be_entered_at_review(tmp_path, no_model):
+    blank = _pdf(tmp_path / "blank.pdf", W2[0], [(label, "") for label, _ in W2[1]])     # labels, no amounts
+    store = TaxStore()
+    rid = _taxpayer(store, "7")
+    store.close()
+    client = TestClient(app)
+    done = client.post("/api/ingest", files={"file": ("blank.pdf", open(blank, "rb"), "application/pdf")},
+                       data={"taxpayer_id": "7", "year": "2025"}).json()
+    seen = client.get(f"/api/documents/{done['doc_id']}").json()
+    assert seen["values"] == {}
+    assert ["wages", "1 Wages, tips, other compensation"] in seen["boxes"]
+    assert ["employer", "c Employer's name, address, and ZIP code"] in seen["boxes"]
+    client.post(f"/api/documents/{done['doc_id']}/review",
+                json={"corrections": {"wages": 82000, "federal_withheld": 9400, "employer": "Harbor Labs"}})
+    store = TaxStore()
+    assert sorted((i["type"], i["amount"]) for i in store.get_income_items(rid)) == [("wages", 82000.0),
+                                                                                    ("withholding", 9400.0)]
+    store.close()
+    again = client.get(f"/api/documents/{done['doc_id']}").json()                # shown again on the next visit
+    assert {f: c["value"] for f, c in again["corrections"].items()} == {"wages": 82000, "federal_withheld": 9400,
+                                                                         "employer": "Harbor Labs"}
+    assert again["review_status"] == "reviewed"
+
+
 def test_review_over_the_web_and_mcp(tmp_path, no_model):
     w2 = _pdf(tmp_path / "w2.pdf", *W2)
     store = TaxStore()
