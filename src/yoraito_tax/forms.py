@@ -64,6 +64,7 @@ CHECKBOXES = {2025: {
     "born_before": _P2 + "c2_5[0]", "blind": _P2 + "c2_6[0]",
     "spouse_born_before": _P2 + "c2_7[0]", "spouse_blind": _P2 + "c2_8[0]",
     "more_than_four_dependents": _P1 + "Dependents_ReadOrder[0].c1_11[0]",
+    "4c_rollover": _P1 + "c1_35[0]", "5c_rollover": _P1 + "c1_38[0]",       # lines 4c and 5c: box 1 "Rollover"
 }}
 # Dependents: one column each, four columns. [first name, last name, SSN, relationship] text fields, then the boxes.
 _DEP = _P1 + "Table_Dependents[0]."
@@ -114,6 +115,7 @@ CHECKBOXES[2026] = {
     "born_before": _P2 + "c2_5[0]", "blind": _P2 + "c2_6[0]", "spouse_born_before": _P2 + "c2_7[0]",
     "spouse_blind": _P2 + "c2_8[0]", "more_than_four_dependents": _P1 + "Dependents_ReadOrder[0].c1_13[0]",
     "filing_status_4_5": _P1 + "HOH-QSS_ReadOrder[0].c1_8[0]", "digital_assets": _P1 + "c1_10[0]",
+    "4c_rollover": _P1 + "c1_37[0]", "5c_rollover": _P1 + "c1_40[0]",
 }
 FORM_FILES[2026] = "f1040_2026.pdf"
 DEPENDENT_FIELDS[2026] = [
@@ -174,6 +176,7 @@ SCHEDULE_FIELDS = {
                   "3": _P1 + "f1_13[0]", "4": _P1 + "f1_15[0]", "7": _P1 + "f1_18[0]", "8": _P1 + "f1_19[0]",
                   "9": _P1 + "f1_20[0]", "11": _P1 + "f1_22[0]", "12": _P1 + "f1_23[0]", "18": _P2 + "f2_21[0]",
                   "21": _P2 + "f2_24[0]"},
+        "boxes": {"8": _P1 + "Line8_ReadOrder[0].c1_6[0]"},           # line 8: "If not required [Form 5329], check here"
         "descriptions": {},
     }},
     "schedule_3": {2025: {
@@ -328,9 +331,10 @@ SCHEDULE_FILES["form_8959"][2026] = "f8959_2026.pdf"
 SCHEDULE_FIELDS["schedule_2"][2026] = {
     "name": _P1 + "f1_01[0]", "ssn": _P1 + "f1_02[0]",
     "lines": {"1a": _P1 + "Line1_ReadOrder[0].f1_03[0]", "1z": _P1 + "f1_11[0]", "2": _P1 + "f1_12[0]",
-              "3": _P1 + "f1_13[0]", "4": _P1 + "f1_15[0]", "6": _P1 + "f1_17[0]", "11": _P1 + "f1_22[0]",
+              "3": _P1 + "f1_13[0]", "4": _P1 + "f1_15[0]", "5": _P1 + "f1_16[0]", "6": _P1 + "f1_17[0]", "11": _P1 + "f1_22[0]",
               "15": _P2 + "f2_07[0]", "17b": _P2 + "f2_12[0]", "17d": _P2 + "f2_14[0]", "20": _P2 + "f2_19[0]",
               "21": _P2 + "f2_20[0]"},
+    "boxes": {"5": _P1 + "c1_6[0]"},                                   # line 5 (was line 8): Form 5329 not required
     "descriptions": {},
 }
 SCHEDULE_FILES["schedule_2"][2026] = "f1040s2_2026.pdf"
@@ -432,7 +436,8 @@ ITEM_LINES = {"wages": "1a", "interest": "2b", "dividends": "3b", "qualified_div
               "retirement": "4b", "pension": "5b", "social_security": "6b", "capital_gains": "7a",
               "tax_exempt_interest": "2a"}
 NOT_ON_THE_FORM = ("social_security_wages", "medicare_wages", "capital_gain_distributions",   # flow through other forms
-                   "short_term_gain", "long_term_gain", "ira_gross", "pension_gross")       # 4a and 5a: form_1040
+                   "short_term_gain", "long_term_gain", "ira_gross", "pension_gross",       # 4a and 5a: form_1040
+                   "early_distribution")                                                      # Schedule 2 line 8
 SCHEDULE_1_ITEM_LINES = {"self_employment": "3", "unemployment": "7",   # 1099-NEC is Schedule C income
                          "rental": "5", "royalties": "5", "k1_ordinary_income": "5", "k1_rental": "5"}
 
@@ -553,6 +558,12 @@ def schedule_2(result: dict, sch_se: dict | None = None, forms: dict | None = No
         s.put("4", sch_se["lines"].get("12", {}).get("amount", 0), "Schedule SE, line 12", rounded=True)
     else:
         s.put("4", result.get("self_employment_tax", 0), "Schedule SE, line 12")
+    early = result.get("early_distribution_tax", 0)
+    early_line = "5" if new_layout else "8"
+    boxes, notes = {}, []
+    if early:
+        s.put(early_line, early, "10% of the taxable part of 1099-R distributions with code 1; Form 5329 not required")
+        boxes[early_line] = "/1"
     if new_layout:
         target = "6"
         from_form("form_8960", "17", result.get("niit", 0), "Form 8960, line 17")
@@ -567,14 +578,14 @@ def schedule_2(result: dict, sch_se: dict | None = None, forms: dict | None = No
         s.put("17d", s("17a") + s("17b") + s("17c"), "Lines 17a through 17c", rounded=True)
         s.put("20", s("16c") + s("17d") + s("18") + s("19c"), "Lines 16c, 17d, 18 and 19c", rounded=True)
         s.put("21", s("15") + s("20"), "Lines 15 and 20", rounded=True)
-        return {"form": "schedule_2", "lines": s.lines, "descriptions": {}, "to_complete": []}
+        return {"form": "schedule_2", "lines": s.lines, "descriptions": {}, "boxes": boxes, "to_complete": notes}
     target = "11"
     from_form("form_8959", "18", result.get("additional_medicare", 0), "Form 8959, line 18")
     target = "12"
     from_form("form_8960", "17", result.get("niit", 0), "Form 8960, line 17")
     s.put("21", sum(s(l) for l in ("4", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "18", "19")),
           "Lines 4, 7 through 16, 18 and 19", rounded=True)
-    return {"form": "schedule_2", "lines": s.lines, "descriptions": {}, "to_complete": []}
+    return {"form": "schedule_2", "lines": s.lines, "descriptions": {}, "boxes": boxes, "to_complete": notes}
 
 
 def schedule_3(result: dict, savers_line: int | None = None, ptc_line: int | None = None) -> dict:
@@ -1560,10 +1571,17 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
               "Social Security Benefits Worksheet (1040 instructions, line 6b)")
     # Lines 4a and 5a: the 1099-R gross distributions, only when they differ from the taxable part on 4b or 5b (a fully
     # taxable distribution goes on 4b or 5b alone, 1040 instructions)
+    # Lines 4c and 5c box 1 "Rollover": a direct rollover (box 7 code G or H) on that line. An indirect rollover (paid to
+    # the person, who rolled it over within 60 days) shows no code and is left to them.
+    rolled = set()
     for gross_line, kind, taxable_line in (("4a", "ira_gross", "4b"), ("5a", "pension_gross", "5b")):
         gross = [i for i in income_items if i.get("type") == kind]
         if gross and round(sum(i.get("amount", 0) for i in gross), 2) != round(f(taxable_line), 2):
             f.put(gross_line, sum(i.get("amount", 0) for i in gross), [_item_source(i) for i in gross])
+        codes = "".join(str(((document_data or {}).get(i.get("source_doc_id")) or {}).get("distribution_code") or "")
+                        for i in gross)
+        if set(codes.upper()) & {"G", "H"}:
+            rolled.add(f"{gross_line[0]}c_rollover")
     f.put("1z", f("1a"), "Line 1a (lines 1b to 1h are not used)", rounded=True)
     if sb is not None:
         f.put("2b", total(sb, "4"), "Schedule B, line 4", rounded=True)
@@ -1701,11 +1719,14 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
                  if s is not None and (s["form"] == "schedule_c" or any(e["amount"] for e in s["lines"].values()))}
     for schedule in schedules.values():
         to_complete.extend(schedule["to_complete"])
+    if result.get("early_distribution_exception"):        # no tax, so no Schedule 2: the note goes here
+        to_complete.append("Form 5329: an exception to the 10% additional tax on an early distribution (1099-R code 1) "
+                           "was claimed. Attach Form 5329 to claim it; it is not prepared here.")
     # The calculator's figures with cents, for the reviewer: the form's own arithmetic may differ by a dollar or two.
     unrounded = {"9": result.get("total_income"), "11a": result.get("agi"), "15": result.get("taxable_income"),
                  total_tax_line: result.get("total_tax"), "33": result.get("total_payments")}
     return {"form": "1040", "tax_year": result.get("tax_year"), "filing_status": result.get("filing_status"),
-            "boxes": dict(result.get("line_12_boxes") or {}), "lines": f.lines, "schedules": schedules, "unrounded": unrounded, "to_complete": to_complete}
+            "boxes": {**dict(result.get("line_12_boxes") or {}), **{b: True for b in rolled}}, "lines": f.lines, "schedules": schedules, "unrounded": unrounded, "to_complete": to_complete}
 
 
 def available_years() -> list[int]:
@@ -1770,6 +1791,9 @@ def fill_1040(form: dict, header: dict | None, output_path: str) -> dict:
                      ("spouse_dependent", "spouse_dependent")):
         # ticked from the return itself (age 65 or older, blind, claimed as a dependent) or from the header
         if header.get(key) or (form.get("boxes") or {}).get(box):
+            states[CHECKBOXES[year][box]] = "/1"
+    for box in ("4c_rollover", "5c_rollover"):
+        if (form.get("boxes") or {}).get(box):
             states[CHECKBOXES[year][box]] = "/1"
 
     dependents = header.get("dependents") or []

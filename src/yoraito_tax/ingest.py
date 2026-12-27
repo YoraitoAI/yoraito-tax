@@ -76,6 +76,8 @@ def items_from_document(data: dict, return_id: str, doc_id: str, accept_proposal
     code = f", code {data['distribution_code']}" if data.get("distribution_code") else ""
     add("retirement" if ira else "pension", data.get("taxable_amount"),
         f"Taxable distribution from {payer} (1099-R box 2a{code})")
+    if "1" in str(data.get("distribution_code") or ""):           # code 1: early, no known exception (10% additional tax)
+        add("early_distribution", data.get("taxable_amount"), f"Early distribution from {payer} (1099-R box 7 code 1)")
     add("ira_gross" if ira else "pension_gross", data.get("gross_distribution"),
         f"Gross distribution from {payer} (1099-R box 1{code})")
     add("social_security", data.get("net_benefits"), "Social security benefits (SSA-1099 box 5)")
