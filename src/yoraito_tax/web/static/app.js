@@ -37,19 +37,20 @@ function render() {
   // The cards show the form's whole-dollar lines, so they always match the Form 1040 tab and the PDF
   const line = (k, fallback) => r.form_1040[k] ? r.form_1040[k].amount : fallback;
   $("main").innerHTML = `
-    <div class="head"><div><h2>${esc(r.name)}</h2><div class="meta">${r.tax_year} · ${esc(r.filing_status.replaceAll("_", " "))} · ${r.deduction} deduction</div></div></div>
+    <div class="head"><div><h2>${esc(r.name)}</h2><div class="meta">${r.tax_year} · ${esc(r.filing_status.replaceAll("_", " "))} · ${r.deduction} deduction</div></div><button class="btn ghost" id="client-details">Client details</button></div>
     <div class="figures">
       <div class="fig big"><small>${owed ? "Amount owed (line 37)" : "Refund (line 34)"}</small><b>${money(line(owed ? "37" : "34", Math.abs(t.refund_or_owed)))}</b></div>
       <div class="fig"><small>Total tax (line 24)</small><b>${money(line("24", t.total_tax))}</b></div>
       <div class="fig"><small>Payments (line 33)</small><b>${money(line("33", t.total_payments))}</b></div>
       <div class="fig"><small>Adjusted gross income (line 11a)</small><b>${money(line("11a", t.agi))}</b></div>
-      ${r.state ? `<div class="fig" title="${esc(r.state.notes)}"><small>${esc(r.state.name)} tax <span class="chip ${r.state.status === "verified" ? "ok" : "warn"}">${esc(r.state.status)}</span></small><b>${money(r.state.tax)}</b></div>` : ""}
+      ${r.state ? `<div class="fig" title="${esc(r.state.notes)}"><small>${esc(r.state.name)} tax <span class="chip ${r.state.status === "verified" ? "ok" : "warn"}" title="${r.state.status === "verified" ? "This state's rates and deductions were checked against its own instructions for the year. The amount is still worked out from what is in this return." : "This state's rates are not yet checked against its instructions for the year."}">${r.state.status === "verified" ? "rates checked" : "rates estimated"}</span></small><b>${money(r.state.tax)}</b></div>` : ""}
     </div>
     <div class="tabs">${[["documents", `Documents (${r.documents.length})`], ["form", "Form 1040"],
       ["tasks", `Tasks (${r.checks.length + r.questions.filter(q => q.answer == null).length})`], ["ask", "Ask Yoraito AI"], ["export", "Export"]]
       .map(([k, label]) => `<button class="tab ${tab === k ? "on" : ""}" data-tab="${k}">${label}</button>`).join("")}</div>
     <div class="panel" id="panel"></div>`;
   document.querySelectorAll(".tab").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+  $("client-details").onclick = () => openClientDetails().catch(e => toast(e.message));
   ({documents, form: formTab, tasks, ask, export: exportTab})[tab]();
 }
 
@@ -408,13 +409,21 @@ async function allClients() {
 
 $("all-clients").onclick = () => allClients().catch(e => toast(e.message));
 $("new-return").onclick = () => $("new-dialog").showModal();
+const married = () => ["married_filing_jointly", "married_filing_separately"].includes($("nr-status").value);
+$("nr-status").onchange = () => { $("nr-spouse").hidden = !married(); };
 $("nr-import").onclick = e => { e.preventDefault(); $("new-dialog").close(); allClients().then(() => $("client-list").click()).catch(err => toast(err.message)); };
 $("new-form").onsubmit = async e => {
   if (e.submitter && e.submitter.value === "cancel") return;
+  e.preventDefault();                                                      // closed below, once the client is saved
   const tp = new FormData();
   tp.append("first_name", $("nr-first").value); tp.append("last_name", $("nr-last").value); tp.append("filing_status", $("nr-status").value);
   tp.append("state", $("nr-state").value);
-  const taxpayer = await (await api("/api/taxpayer", {method: "POST", body: tp})).json();
+  for (const [k, id] of [["ssn", "nr-ssn"], ["address", "nr-address"], ["city", "nr-city"], ["zip_code", "nr-zip"]]) tp.append(k, $(id).value);
+  if (married()) for (const [k, id] of [["spouse_first_name", "nr-sfirst"], ["spouse_last_name", "nr-slast"], ["spouse_ssn", "nr-sssn"]]) tp.append(k, $(id).value);
+  let taxpayer;
+  try { taxpayer = await (await api("/api/taxpayer", {method: "POST", body: tp})).json(); }
+  catch (err) { toast(err.message); return; }                                // the dialog stays open with what was typed
+  $("new-dialog").close();
   const rf = new FormData(); rf.append("taxpayer_id", taxpayer.id); rf.append("year", $("nr-year").value); rf.append("filing_status", $("nr-status").value);
   const created = await (await api("/api/return", {method: "POST", body: rf})).json();
   tab = "documents"; await loadReturns(created.id);
@@ -474,3 +483,24 @@ loadReturns().catch(e => toast(e.message));
 if (new URLSearchParams(location.search).get("connected")) {     // back from OneDrive / Google Drive sign-in
   history.replaceState(null, "", "/"); allClients().then(() => toast("Signed in")).catch(e => toast(e.message));
 }
+
+/* Client details: name, SSN, address and spouse for page 1 of the 1040. SSNs come back masked only. */
+async function openClientDetails() {
+  const d = await (await api(`/api/taxpayers/${current.taxpayer_id}`)).json();
+  for (const [id, k] of [["cd-first", "first_name"], ["cd-last", "last_name"], ["cd-address", "address"], ["cd-city", "city"],
+    ["cd-state", "state"], ["cd-zip", "zip"], ["cd-sfirst", "spouse_first_name"], ["cd-slast", "spouse_last_name"]]) $(id).value = d[k] || "";
+  $("cd-ssn").value = ""; $("cd-ssn").placeholder = d.ssn_masked || "123-45-6789";
+  $("cd-sssn").value = ""; $("cd-sssn").placeholder = d.spouse_ssn_masked || "123-45-6789";
+  $("client-dialog").showModal();
+}
+$("client-form").onsubmit = async e => {
+  if (e.submitter && e.submitter.value === "cancel") return;
+  e.preventDefault();
+  const f = new FormData();
+  for (const [k, id] of [["first_name", "cd-first"], ["last_name", "cd-last"], ["ssn", "cd-ssn"], ["address", "cd-address"], ["city", "cd-city"],
+    ["state", "cd-state"], ["zip_code", "cd-zip"], ["spouse_first_name", "cd-sfirst"], ["spouse_last_name", "cd-slast"], ["spouse_ssn", "cd-sssn"]]) f.append(k, $(id).value);
+  try { await api(`/api/taxpayers/${current.taxpayer_id}`, {method: "POST", body: f}); }
+  catch (err) { toast(err.message); return; }
+  $("client-dialog").close(); toast("Client details saved");
+  await loadReturns(current.id);
+};

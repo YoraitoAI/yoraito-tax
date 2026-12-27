@@ -71,6 +71,8 @@ def official_1040(store, return_id: str, output_path: str, header: dict | None =
     details = {"first_name": taxpayer.get("first_name"), "last_name": taxpayer.get("last_name"),
                "ssn": _digits(taxpayer.get("ssn_encrypted")), "address": taxpayer.get("address"),
                "city": taxpayer.get("city"), "state": taxpayer.get("state"), "zip": taxpayer.get("zip"),
+               "spouse_first_name": taxpayer.get("spouse_first_name"), "spouse_last_name": taxpayer.get("spouse_last_name"),
+               "spouse_ssn": _digits(taxpayer.get("spouse_ssn_encrypted")),
                "dependents": [{"first_name": d[0], "last_name": d[1], "ssn": _digits(d[2]), "relationship": d[3],
                                "lived_with_you": (d[4] or 0) > 6, "student": bool(d[5]), "disabled": bool(d[6])}
                               for d in dependents]}
