@@ -597,8 +597,10 @@ def calculate_full_return(
     # Qualified dividends are part of ordinary dividends (1099-DIV box 1b of box 1a) and capital gain distributions go
     # through Schedule D, so neither is added to income on its own.
     # Social security benefits are taxed through their worksheet; 1099-B and K-1 gains go through Schedule D.
+    # A 1099-R's gross distribution (box 1) is not income: its taxable part (box 2a) is.
     not_income = ("qualified_dividends", "capital_gain_distributions", "social_security_wages", "medicare_wages",
-                  "social_security", "tax_exempt_interest", "short_term_gain", "long_term_gain")
+                  "social_security", "tax_exempt_interest", "short_term_gain", "long_term_gain",
+                  "ira_gross", "pension_gross")
     total_income = sum(item.get("amount", 0) for item in income_items
                        if not is_payment(item) and item.get("type") not in not_income)
     qualified_dividends = sum(item.get("amount", 0) for item in income_items if item.get("type") == "qualified_dividends")

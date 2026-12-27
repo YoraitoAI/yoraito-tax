@@ -432,7 +432,7 @@ ITEM_LINES = {"wages": "1a", "interest": "2b", "dividends": "3b", "qualified_div
               "retirement": "4b", "pension": "5b", "social_security": "6b", "capital_gains": "7a",
               "tax_exempt_interest": "2a"}
 NOT_ON_THE_FORM = ("social_security_wages", "medicare_wages", "capital_gain_distributions",   # flow through other forms
-                   "short_term_gain", "long_term_gain")
+                   "short_term_gain", "long_term_gain", "ira_gross", "pension_gross")       # 4a and 5a: form_1040
 SCHEDULE_1_ITEM_LINES = {"self_employment": "3", "unemployment": "7",   # 1099-NEC is Schedule C income
                          "rental": "5", "royalties": "5", "k1_ordinary_income": "5", "k1_rental": "5"}
 
@@ -1558,6 +1558,12 @@ def form_1040(result: dict, income_items: list[dict], document_types: dict | Non
         f.put("6a", sum(i.get("amount", 0) for i in by_line["6b"]), [_item_source(i) for i in by_line["6b"]])
         f.put("6b", (result.get("social_security") or {}).get("taxable", 0),
               "Social Security Benefits Worksheet (1040 instructions, line 6b)")
+    # Lines 4a and 5a: the 1099-R gross distributions, only when they differ from the taxable part on 4b or 5b (a fully
+    # taxable distribution goes on 4b or 5b alone, 1040 instructions)
+    for gross_line, kind, taxable_line in (("4a", "ira_gross", "4b"), ("5a", "pension_gross", "5b")):
+        gross = [i for i in income_items if i.get("type") == kind]
+        if gross and round(sum(i.get("amount", 0) for i in gross), 2) != round(f(taxable_line), 2):
+            f.put(gross_line, sum(i.get("amount", 0) for i in gross), [_item_source(i) for i in gross])
     f.put("1z", f("1a"), "Line 1a (lines 1b to 1h are not used)", rounded=True)
     if sb is not None:
         f.put("2b", total(sb, "4"), "Schedule B, line 4", rounded=True)

@@ -83,7 +83,8 @@ def test_what_each_document_gives_the_return():
     assert kinds({"rents": 14400.0, "royalties": 800.0, "other_income": 650.0, "federal_withheld": 100.0}) == [
         ("other", 650.0), ("rental", 14400.0), ("royalties", 800.0), ("withholding", 100.0)]
     assert kinds({"unemployment": 6200.0, "state_refund": 310.0}) == [("unemployment", 6200.0)]   # refund: see note
-    assert kinds({"gross_distribution": 30000.0, "taxable_amount": 30000.0}) == [("pension", 30000.0)]
+    assert kinds({"gross_distribution": 30000.0, "taxable_amount": 30000.0}) == [("pension", 30000.0),
+                                                                                      ("pension_gross", 30000.0)]   # gross: line 5a only
     assert kinds({"net_benefits": 24000.0, "federal_withheld": 1200.0}) == [("social_security", 24000.0),
                                                                            ("withholding", 1200.0)]
     assert kinds({"proceeds": 18000.0, "cost_basis": 12500.0}) == []                    # term unknown: no gain yet

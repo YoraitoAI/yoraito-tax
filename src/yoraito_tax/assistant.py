@@ -29,7 +29,10 @@ def return_facts(store, return_id: str) -> dict:
     items = store.get_income_items(return_id)
     docs = store.conn.execute(
         "SELECT d.id, d.type, COALESCE(d.review_status, 'to_review'), "
-        "json_extract_string(d.extracted_data, '$._source_name'), json_extract_string(d.extracted_data, '$._form_year') "
+        "json_extract_string(d.extracted_data, '$._source_name'), json_extract_string(d.extracted_data, '$._form_year'), "
+        "json_extract_string(d.extracted_data, '$.distribution_code'), "
+        "json_extract_string(d.extracted_data, '$.gross_distribution'), "
+        "json_extract_string(d.extracted_data, '$.taxable_amount') "
         "FROM documents d JOIN tax_returns r "
         "ON r.taxpayer_id = d.taxpayer_id AND r.tax_year_id = d.tax_year_id WHERE r.id = ?", [return_id]).fetchall()
     facts = {
@@ -43,7 +46,9 @@ def return_facts(store, return_id: str) -> dict:
         "form_1040": {line: {"amount": e["amount"], "from": e["from"]} for line, e in form["lines"].items()},
         "schedules": sorted(form["schedules"]),
         "documents": [{"doc_id": d[0], "type": d[1], "review": d[2], **({"file": d[3]} if d[3] else {}),
-                       **({"form_year": int(d[4])} if d[4] and str(d[4]).isdigit() else {})}
+                       **({"form_year": int(d[4])} if d[4] and str(d[4]).isdigit() else {}),
+                       **({"distribution_code": d[5]} if d[5] else {}),
+                       **({"taxable_blank": True} if d[1] == "1099_r" and d[6] is not None and d[7] is None else {})}
                       for d in docs],
         "to_complete": form["to_complete"],
     }
@@ -85,6 +90,15 @@ def checks(result: dict, form: dict, documents: list[dict], items: list[dict]) -
         if year and d.get("form_year") and d["form_year"] != year:
             notes.append(f"{d.get('file') or d['doc_id']} is a {d['form_year']} form, but this is a {year} return: "
                          f"use the {year} form, or remove it.")
+    for d in documents:
+        name = d.get("file") or d["doc_id"]
+        # Form 1099-R box 7 code 1: an early distribution with no exception the payer knows of
+        if "1" in str(d.get("distribution_code", "")):
+            notes.append(f"{name}: Form 1099-R box 7 code 1, an early distribution. A 10% additional tax (Form 5329, "
+                         "Schedule 2 line 8) applies unless an exception does; this return does not figure it.")
+        if d.get("taxable_blank"):
+            notes.append(f"{name}: Form 1099-R box 2a is blank, so the payer did not figure the taxable amount. All of "
+                         "box 1 is taxable unless the plan holds after-tax money (then use the Simplified Method).")
     typed = [i for i in items if i.get("type") not in ("withholding", "estimated_payment") and not i.get("source_doc_id")]
     if typed:
         notes.append(f"{len(typed)} income item(s) have no source document: "

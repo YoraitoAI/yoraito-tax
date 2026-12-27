@@ -320,6 +320,11 @@ def form_year(text: str) -> int | None:
     return None
 
 
+# Form 1099-R box 7 codes whose distribution is usually not taxable: G and H direct rollovers, Q a qualified Roth
+# distribution, 6 a tax-free exchange
+ROLLOVER_OR_TAX_FREE = {"G", "H", "Q", "6"}
+
+
 def reading_warnings(text: str, doc_type: str, boxes: dict) -> list[str]:
     """What a person must know before trusting what was read: a known form that gave no amount at all (it would add
     nothing to the return, silently), and a text layer that is partly unreadable (values may be missing or wrong)."""
@@ -394,6 +399,13 @@ def parse_pdf(path: str, names: list[str] | None = None) -> tuple:
             ticked = _ticked_term(path)
             if ticked:
                 data["_term"] = ticked
+    if doc_type.value == "1099_r" and "gross_distribution" in boxes and "taxable_amount" not in boxes \
+            and not set(str(data.get("distribution_code", ""))) & ROLLOVER_OR_TAX_FREE:
+        # Box 2a blank: the payer did not figure the taxable part. With no after-tax money in the plan all of box 1 is
+        # taxable; with some, the Simplified Method gives less. Either way a person decides, so it is only a proposal.
+        proposed.setdefault("taxable_amount", {"value": boxes["gross_distribution"]["value"],
+                                               "quote": boxes["gross_distribution"]["quote"],
+                                               "method": "box 1, as box 2a is blank"})
     warnings = reading_warnings(text, doc_type.value, boxes)
     if warnings:
         data["_warnings"] = warnings
