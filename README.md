@@ -65,8 +65,11 @@ so Windows may show a one-time SmartScreen warning: **More info**, then **Run an
 
 `desktop/fetch_tesseract.py` puts Tesseract OCR in `desktop/stage/tesseract/` first (it downloads the pinned
 UB Mannheim build, checks its SHA-256 and unpacks it with 7-Zip, or copies from `--from-dir` an install of the
-same version), then `desktop/build_desktop.py` builds the installer. The release workflow runs both. The
-licences of everything shipped with Tesseract are in `desktop/packaging/tesseract/`.
+same version). It then removes the build's debug sections with GNU strip (about 100 MB that Tesseract never
+uses at run time); this needs a 64-bit Windows strip from MinGW-w64, MSYS2 or Strawberry Perl, found on `PATH`
+or in their usual folders, or given with `--strip`. Then `desktop/build_desktop.py` builds the installer. The
+release workflow runs both. The licences of everything shipped with Tesseract are in
+`desktop/packaging/tesseract/`.
 
 ### From source
 

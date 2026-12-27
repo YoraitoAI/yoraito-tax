@@ -4,11 +4,14 @@ Tesseract OCR, as shipped with Yoraito Tax for Windows
 Yoraito Tax reads PDF pages whose text cannot be read (scans, and fonts with no map back to letters) with the
 Tesseract OCR program in this folder. Yoraito runs it as a separate program; it is not part of Yoraito's own code.
 
-These files are unmodified copies from UB Mannheim's Windows build of Tesseract 5.4.0.20240606:
+These files come from UB Mannheim's Windows build of Tesseract 5.4.0.20240606:
   https://github.com/UB-Mannheim/tesseract/releases/tag/v5.4.0.20240606
   installer tesseract-ocr-w64-setup-5.4.0.20240606.exe,
   SHA-256 c885fff6998e0608ba4bb8ab51436e1c6775c2bafc2559a19b423e18678b60c9
 Only the program, the libraries it loads, the English language data and the output configs are included.
+The one change: the DWARF debug sections (.debug_*) were removed from the .exe and .dll files with
+GNU strip --strip-debug, to make the download smaller. Their code and data sections are byte-for-byte as built;
+the build script checks this for every file.
 
 Components and their licences (full texts in licenses/):
 
