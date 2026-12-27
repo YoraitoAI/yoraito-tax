@@ -104,11 +104,17 @@ def _extract_text_from_pdf(path: str) -> str:
     except ImportError:
         raise ImportError("pdfplumber required. Install: pip install pdfplumber")
 
+    from .extract import page_unreadable
     text = ""
     with pdfplumber.open(path) as pdf:
-        for page in pdf.pages:
+        for index, page in enumerate(pdf.pages):
             page_text = readable(page).extract_text() or ""
             text += page_text + "\n"
+            if page_unreadable(page):                      # what OCR reads there (nothing without Tesseract)
+                from .ocr import page_text as ocr_text, page_words
+                words = page_words(path, index)
+                if words:
+                    text += ocr_text(words) + "\n"
             tables = readable(page).extract_tables()
             for table in tables:
                 for row in table:
@@ -325,19 +331,51 @@ def form_year(text: str) -> int | None:
 ROLLOVER_OR_TAX_FREE = {"G", "H", "Q", "6"}
 
 
-def reading_warnings(text: str, doc_type: str, boxes: dict) -> list[str]:
-    """What a person must know before trusting what was read: a known form that gave no amount at all (it would add
-    nothing to the return, silently), and a text layer that is partly unreadable (values may be missing or wrong)."""
+def reading_warnings(text: str, doc_type: str, boxes: dict, ocr: dict | None = None) -> list[str]:
+    """What a person must know before trusting what was read: a text layer that is partly unreadable (values may be
+    missing or wrong), what OCR read in its place (ocr: field -> value, proposals only), a W-2 whose tax boxes do not
+    fit its wage boxes, and a known form that gave no amount at all (it would add nothing to the return, silently)."""
     from .extract import BOX_LABELS, ID_FIELDS, UNREADABLE_MIN, control_characters
+    from .ocr import available
     kind = {"w2": "W-2", "k1": "K-1"}.get(doc_type, doc_type.upper().replace("_", "-"))
+    ocr = ocr or {}
     warnings = []
-    if control_characters(text) >= UNREADABLE_MIN:
+    if ocr:
+        warnings.append("Part of this PDF's text cannot be read (its fonts have no map back to letters), so it was read "
+                        "from the page image (OCR). OCR can misread a digit: check each value against the paper form, "
+                        "then accept it. Nothing read this way counts until you do.")
+    elif control_characters(text) >= UNREADABLE_MIN:
         warnings.append("Part of this PDF's text cannot be read (its fonts have no map back to letters), so values may "
-                        "be missing or wrong. Check every box against the paper form.")
-    if doc_type in BOX_LABELS and not any(f in BOX_LABELS[doc_type] and f not in ID_FIELDS for f in boxes):
+                        "be missing or wrong. Check every box against the paper form."
+                        + ("" if available() else " Installing Tesseract OCR lets Yoraito read such pages."))
+    if doc_type == "w2":
+        warnings += _w2_arithmetic({**{f: b["value"] for f, b in boxes.items()}, **ocr})
+    amounts = [f for f in list(boxes) + list(ocr) if f in BOX_LABELS.get(doc_type, {}) and f not in ID_FIELDS]
+    if doc_type in BOX_LABELS and not amounts:
         warnings.append(f"No amounts could be read from this {kind}. Nothing from it counts in the return until each "
                         "box is entered.")
     return warnings
+
+
+def _w2_arithmetic(values: dict) -> list[str]:
+    """Box 4 is 6.2% of box 3 and box 6 is 1.45% of box 5 (plus 0.9% of the part over $200,000), to within a dollar or
+    so of rounding: a box read wrong, by OCR or by hand, usually breaks this."""
+    out = []
+    def num(f):
+        try:
+            return float(values[f]) if values.get(f) not in (None, "") else None
+        except (TypeError, ValueError):
+            return None
+    for tax, base, rate, label in (("ss_withheld", "ss_wages", 0.062, "6.2%"), ("medicare_withheld", "medicare_wages", 0.0145, "1.45%")):
+        t, b = num(tax), num(base)
+        if t is None or not b:
+            continue
+        expected = b * rate + (max(0.0, b - 200000) * 0.009 if tax == "medicare_withheld" else 0)
+        if abs(t - expected) > max(2.0, 0.01 * expected):
+            box_t, box_b = ("4", "3") if tax == "ss_withheld" else ("6", "5")
+            out.append(f"W-2 box {box_t} ({t:,.2f}) is not {label} of box {box_b} ({b:,.2f}, which gives {expected:,.2f}). "
+                       f"One of them may be misread: check both against the form.")
+    return out
 
 
 def parse_pdf(path: str, names: list[str] | None = None) -> tuple:
@@ -358,23 +396,27 @@ def parse_pdf(path: str, names: list[str] | None = None) -> tuple:
     text = _extract_text_from_pdf(path)
     doc_type = detect_document_type(text)
     boxes = extract_boxes(path, doc_type.value)
+    # Values read by OCR are proposals: they count only once a person checks and accepts them
+    ocr_read = {f: b for f, b in boxes.items() if b.get("method") == "ocr"}
+    boxes = {f: b for f, b in boxes.items() if f not in ocr_read}
     data: dict = {field: found["value"] for field, found in boxes.items()}
     data["_sources"] = boxes
     year = form_year(text)
     if year is not None:
         data["_form_year"] = year  # checked against the return's year (assistant.checks)
-    proposed: dict = {}
+    proposed: dict = {f: {"value": b["value"], "quote": b["quote"], "method": "ocr", "page": b["page"]}
+                      for f, b in ocr_read.items()}
     # Ask a model only for boxes whose label is not on the page (a scan, another layout): a box whose label is printed
     # and has no value is empty, as most W-2 boxes 7 to 14 are
     from .extract import _tokens
     printed = " " + " ".join(_tokens(text)) + " "
     wanted = [f for f, label in BOX_LABELS.get(doc_type.value, {}).items()
-              if f not in boxes and f not in ID_FIELDS and f" {' '.join(_tokens(label))} " not in printed]
+              if f not in boxes and f not in proposed and f not in ID_FIELDS and f" {' '.join(_tokens(label))} " not in printed]
     if wanted or doc_type.value not in BOX_LABELS:
         llm = get_llm_call()
         if llm is not None:
             result = model_proposals(text, doc_type.value, llm, llm_is_local(), names, wanted or None)
-            proposed.update({f: {**p, "method": "model"} for f, p in result["proposed"].items() if f not in boxes})
+            proposed.update({f: {**p, "method": "model"} for f, p in result["proposed"].items() if f not in boxes and f not in proposed})
             data["_model"] = {"chunks": result["chunks"], "redacted": result["redacted"], "rejected": result["rejected"]}
         for field, value in _table_extract(text, doc_type, _extract_tables_from_pdf(path)).items():
             proposed.setdefault(field, {"value": value, "quote": field.replace("_", " "), "method": "table"})
@@ -406,7 +448,7 @@ def parse_pdf(path: str, names: list[str] | None = None) -> tuple:
         proposed.setdefault("taxable_amount", {"value": boxes["gross_distribution"]["value"],
                                                "quote": boxes["gross_distribution"]["quote"],
                                                "method": "box 1, as box 2a is blank"})
-    warnings = reading_warnings(text, doc_type.value, boxes)
+    warnings = reading_warnings(text, doc_type.value, boxes, {f: b["value"] for f, b in ocr_read.items()})
     if warnings:
         data["_warnings"] = warnings
     if proposed:

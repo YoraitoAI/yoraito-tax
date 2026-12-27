@@ -180,6 +180,24 @@ def control_characters(text: str) -> int:
     return len(_CONTROL.findall(text or ""))
 
 
+def page_unreadable(page) -> bool:
+    """A page whose text cannot be read: its text layer is mostly control characters (fonts with no map back to
+    letters), or it has no text at all (a scan)."""
+    text = readable(page).extract_text() or ""
+    return control_characters(text) >= UNREADABLE_MIN or not text.strip()
+
+
+def _page_words(path: str, page, index: int) -> list[dict]:
+    """The page's words: from its text layer, or, when that cannot be read, from OCR (ocr.page_words; [] parts of the
+    page stay unread when Tesseract is not installed)."""
+    if page_unreadable(page):
+        from .ocr import page_words
+        words = page_words(path, index)
+        if words:
+            return words
+    return readable(page).extract_words(keep_blank_chars=False, use_text_flow=False)
+
+
 def _norm(text: str) -> str:
     return re.sub(r"[^a-z0-9.]+", " ", text.lower().replace("’", "'")).strip()
 
@@ -218,8 +236,17 @@ def _lines(words: list[dict]) -> list[list[dict]]:
 
 
 def _find_label(lines: list[list[dict]], label: str) -> dict | None:
-    """The first place the label's words appear in a row on one line: its box (x0, x1, top, bottom) and text."""
+    """The first place the label's words appear in a row on one line: its box (x0, x1, top, bottom) and text. On a page
+    read by OCR, the box's letter or number ("c", "12a") may be lost (a small letter beside a rule is often misread):
+    there the rest of the label is enough."""
     want = _tokens(label)
+    found = _find_tokens(lines, want)
+    if found is None and len(want) > 2 and re.fullmatch(r"[a-z]|\d{1,2}[a-z]?", want[0]):
+        found = _find_tokens([line for line in lines if any(w.get("ocr") for w in line)], want[1:])
+    return found
+
+
+def _find_tokens(lines: list[list[dict]], want: list[str]) -> dict | None:
     for line in lines:
         toks = [(_tokens(w["text"]), w) for w in line]
         flat = [(t, w) for ts, w in toks for t in ts]
@@ -331,6 +358,10 @@ def _text_under(words: list[dict], label: dict, others: list[dict], date: bool) 
     return {**first, "text": text}
 
 
+def _method(hit: dict) -> str:
+    return "form_field" if hit.get("field") else "ocr" if hit.get("ocr") else "text"
+
+
 def _code_under(words: list[dict], label: dict) -> dict | None:
     """A short code written in a label's box (Form 1099-R box 7): a form field's value, else the printed code below."""
     near = [w for w in words if label["top"] - 2 <= w["top"] <= label["bottom"] + 30
@@ -374,14 +405,14 @@ def extract_codes_and_ticks(path: str, doc_type: str, typed: dict | None = None)
     found: dict[str, dict] = {}
     with pdfplumber.open(path) as pdf:
         for index, page in enumerate(pdf.pages):
-            words = page.extract_words(keep_blank_chars=False, use_text_flow=False)
+            words = _page_words(path, page, index)
             lines = _lines(words)
             for field, label in codes.items():
                 where = field not in found and _find_label(lines, label)
                 hit = where and _code_under(words + typed.get(index, []), where)
                 if hit:
                     found[field] = {"value": str(hit["text"]).strip().upper(), "quote": f"{where['text']} {hit['text']}",
-                                    "page": index + 1, "method": "form_field" if hit.get("field") else "text"}
+                                    "page": index + 1, "method": _method(hit)}
             for field, label in ticks.items():
                 where = field not in found and _find_label(lines, label)
                 if not where:
@@ -390,7 +421,7 @@ def extract_codes_and_ticks(path: str, doc_type: str, typed: dict | None = None)
                          and where["x0"] - 15 <= w["x0"] <= where["x1"] + 25 and where["top"] - 6 <= w["top"] <= where["top"] + 40]
                 if marks:
                     found[field] = {"value": True, "quote": f"{where['text']} box ticked", "page": index + 1,
-                                    "method": "form_field" if marks[0].get("field") else "text"}
+                                    "method": _method(marks[0])}
     return found
 
 
@@ -404,7 +435,7 @@ def extract_text_fields(path: str, doc_type: str, typed: dict | None = None) -> 
     found: dict[str, dict] = {}
     with pdfplumber.open(path) as pdf:
         for index, page in enumerate(pdf.pages):
-            words = readable(page).extract_words(keep_blank_chars=False, use_text_flow=False) + typed.get(index, [])
+            words = _page_words(path, page, index) + typed.get(index, [])
             lines = _lines([w for w in words if not w.get("field")])
             places = {f: _find_label(lines, label) for f, label in labels.items() if f not in found}
             places = {f: where for f, where in places.items() if where}
@@ -413,7 +444,7 @@ def extract_text_fields(path: str, doc_type: str, typed: dict | None = None) -> 
                                   field.startswith("date_"))
                 if hit and not control_characters(hit["text"]):        # garbled text is not a name
                     found[field] = {"value": hit["text"], "quote": f"{where['text']} {hit['text']}",
-                                    "page": index + 1, "method": "form_field" if hit.get("field") else "text"}
+                                    "page": index + 1, "method": _method(hit)}
     return found
 
 
@@ -428,7 +459,7 @@ def extract_boxes(path: str, doc_type: str) -> dict[str, dict]:
     typed = _field_words(path)
     with pdfplumber.open(path) as pdf:
         for index, page in enumerate(pdf.pages):
-            words = readable(page).extract_words(keep_blank_chars=False, use_text_flow=False) + typed.get(index, [])
+            words = _page_words(path, page, index) + typed.get(index, [])
             lines = _lines([w for w in words if not w.get("field")])
             places = {field: _find_label(lines, label) for field, label in labels.items() if field not in found}
             places = {field: where for field, where in places.items() if where}
@@ -439,7 +470,7 @@ def extract_boxes(path: str, doc_type: str) -> dict[str, dict]:
                     continue
                 value = hit["text"] if field in ID_FIELDS else _amount(hit["text"])
                 found[field] = {"value": value, "quote": f"{where['text']} {hit['text']}", "page": index + 1,
-                                "method": "form_field" if hit.get("field") else "text"}
+                                "method": _method(hit)}
     for field, value in extract_text_fields(path, doc_type, typed).items():
         found.setdefault(field, value)
     for field, value in extract_codes_and_ticks(path, doc_type, typed).items():

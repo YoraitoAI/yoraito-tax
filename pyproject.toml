@@ -15,6 +15,9 @@ dependencies = [
     # mcp.server.mcpserver.MCPServer exists from mcp 2.
     "mcp>=2.3,<3",
     "pdfplumber>=0.10",
+    # renders a page whose text cannot be read, for Tesseract OCR (ocr.py); both also come with pdfplumber
+    "pypdfium2>=4",
+    "pillow>=10",
     "reportlab>=4.0",
     "yoraito-core",
     "pypdf>=6.21",
