@@ -107,12 +107,40 @@
       <option value="head_of_household">Head of household</option>
       <option value="qualifying_surviving_spouse">Qualifying surviving spouse</option>
     </select>
+    <div id="nr-spouse" hidden>
+      <label for="nr-sfirst">Spouse's first name</label><input id="nr-sfirst" autocomplete="off">
+      <label for="nr-slast">Spouse's last name</label><input id="nr-slast" autocomplete="off">
+      <label for="nr-sssn">Spouse's SSN</label><input id="nr-sssn" inputmode="numeric" autocomplete="off" placeholder="123-45-6789">
+    </div>
+    <label for="nr-ssn">SSN <span class="src">(optional now; the 1040 needs it)</span></label><input id="nr-ssn" inputmode="numeric" autocomplete="off" placeholder="123-45-6789">
+    <label for="nr-address">Home address</label><input id="nr-address" autocomplete="off" placeholder="Number and street, apt.">
+    <label for="nr-city">City</label><input id="nr-city" autocomplete="off">
+    <label for="nr-zip">ZIP code</label><input id="nr-zip" inputmode="numeric" autocomplete="off">
     <label for="nr-state">State of residence</label>
     <select id="nr-state"><option value="">None (no state return)</option><option value="AL">AL</option><option value="AK">AK</option><option value="AZ">AZ</option><option value="AR">AR</option><option value="CA">CA</option><option value="CO">CO</option><option value="CT">CT</option><option value="DE">DE</option><option value="DC">DC</option><option value="FL">FL</option><option value="GA">GA</option><option value="HI">HI</option><option value="ID">ID</option><option value="IL">IL</option><option value="IN">IN</option><option value="IA">IA</option><option value="KS">KS</option><option value="KY">KY</option><option value="LA">LA</option><option value="ME">ME</option><option value="MD">MD</option><option value="MA">MA</option><option value="MI">MI</option><option value="MN">MN</option><option value="MS">MS</option><option value="MO">MO</option><option value="MT">MT</option><option value="NE">NE</option><option value="NV">NV</option><option value="NH">NH</option><option value="NJ">NJ</option><option value="NM">NM</option><option value="NY">NY</option><option value="NC">NC</option><option value="ND">ND</option><option value="OH">OH</option><option value="OK">OK</option><option value="OR">OR</option><option value="PA">PA</option><option value="RI">RI</option><option value="SC">SC</option><option value="SD">SD</option><option value="TN">TN</option><option value="TX">TX</option><option value="UT">UT</option><option value="VT">VT</option><option value="VA">VA</option><option value="WA">WA</option><option value="WV">WV</option><option value="WI">WI</option><option value="WY">WY</option></select>
     <p class="src" style="margin-top:10px">Many clients? <a href="#" id="nr-import">Import a client list</a> (Excel or CSV) instead.</p>
     <label for="nr-year">Tax year</label><input id="nr-year" type="number" value="2026">
     <div class="row-end"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button>
       <button class="btn" value="ok">Create</button></div>
+  </form>
+</dialog>
+<dialog id="client-dialog" aria-labelledby="cd-title">
+  <form method="dialog" id="client-form">
+    <h3 id="cd-title">Client details</h3>
+    <p class="src">These go on page 1 of the Form 1040. An SSN is shown only by its last four digits: leave it blank to keep it.</p>
+    <label for="cd-first">First name</label><input id="cd-first" required>
+    <label for="cd-last">Last name</label><input id="cd-last" required>
+    <label for="cd-ssn">SSN</label><input id="cd-ssn" inputmode="numeric" autocomplete="off">
+    <label for="cd-address">Home address</label><input id="cd-address" autocomplete="off">
+    <label for="cd-city">City</label><input id="cd-city" autocomplete="off">
+    <label for="cd-state">State</label>
+    <select id="cd-state"><option value="">None</option><option value="AL">AL</option><option value="AK">AK</option><option value="AZ">AZ</option><option value="AR">AR</option><option value="CA">CA</option><option value="CO">CO</option><option value="CT">CT</option><option value="DE">DE</option><option value="DC">DC</option><option value="FL">FL</option><option value="GA">GA</option><option value="HI">HI</option><option value="ID">ID</option><option value="IL">IL</option><option value="IN">IN</option><option value="IA">IA</option><option value="KS">KS</option><option value="KY">KY</option><option value="LA">LA</option><option value="ME">ME</option><option value="MD">MD</option><option value="MA">MA</option><option value="MI">MI</option><option value="MN">MN</option><option value="MS">MS</option><option value="MO">MO</option><option value="MT">MT</option><option value="NE">NE</option><option value="NV">NV</option><option value="NH">NH</option><option value="NJ">NJ</option><option value="NM">NM</option><option value="NY">NY</option><option value="NC">NC</option><option value="ND">ND</option><option value="OH">OH</option><option value="OK">OK</option><option value="OR">OR</option><option value="PA">PA</option><option value="RI">RI</option><option value="SC">SC</option><option value="SD">SD</option><option value="TN">TN</option><option value="TX">TX</option><option value="UT">UT</option><option value="VT">VT</option><option value="VA">VA</option><option value="WA">WA</option><option value="WV">WV</option><option value="WI">WI</option><option value="WY">WY</option></select>
+    <label for="cd-zip">ZIP code</label><input id="cd-zip" inputmode="numeric" autocomplete="off">
+    <label for="cd-sfirst">Spouse's first name</label><input id="cd-sfirst" autocomplete="off">
+    <label for="cd-slast">Spouse's last name</label><input id="cd-slast" autocomplete="off">
+    <label for="cd-sssn">Spouse's SSN</label><input id="cd-sssn" inputmode="numeric" autocomplete="off">
+    <div class="row-end"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button>
+      <button class="btn" value="ok">Save</button></div>
   </form>
 </dialog>
 <dialog id="ai-dialog" aria-labelledby="ai-title">

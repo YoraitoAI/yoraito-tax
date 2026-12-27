@@ -503,19 +503,88 @@ def bulk_export_endpoint(payload: dict = Body(default={})):
                     headers={"Content-Disposition": 'attachment; filename="yoraito-tax-export.zip"'})
 
 
+def _clean_ssn(value: str, who: str = "SSN") -> str:
+    """###-##-#### from what was typed, "" when nothing was; a 400 when it is not nine digits."""
+    digits = "".join(ch for ch in (value or "") if ch.isdigit())
+    if not (value or "").strip():
+        return ""
+    if len(digits) != 9:
+        raise HTTPException(status_code=400, detail=f"{who} must be nine digits")
+    return f"{digits[:3]}-{digits[3:5]}-{digits[5:]}"
+
+
+def _clean_zip(value: str) -> str:
+    z = (value or "").strip()
+    if z and not __import__("re").fullmatch(r"\d{5}(-\d{4})?", z):
+        raise HTTPException(status_code=400, detail="ZIP code must be 5 digits (or ZIP+4)")
+    return z
+
+
 @app.post("/api/taxpayer")
 def create_taxpayer(first_name: str = Form(...), last_name: str = Form(...),
                     filing_status: str = Form("single"), ssn: str = Form(""),
-                    address: str = Form(""), city: str = Form(""), state: str = Form(""), zip_code: str = Form("")):
+                    address: str = Form(""), city: str = Form(""), state: str = Form(""), zip_code: str = Form(""),
+                    spouse_first_name: str = Form(""), spouse_last_name: str = Form(""), spouse_ssn: str = Form("")):
     import uuid
     from datetime import datetime
+    ssn, spouse_ssn, zip_code = _clean_ssn(ssn), _clean_ssn(spouse_ssn, "Spouse's SSN"), _clean_zip(zip_code)
     store = TaxStore()
-    taxpayer = Taxpayer(id=str(uuid.uuid4())[:8], first_name=first_name, last_name=last_name,
-                        ssn_encrypted=ssn, address=address, city=city, state=state, zip_code=zip_code,
-                        filing_status=filing_status, created_at=datetime.now().isoformat())
-    store.save_taxpayer(taxpayer)
-    store.close()
+    try:
+        taxpayer = Taxpayer(id=str(uuid.uuid4())[:8], first_name=first_name, last_name=last_name,
+                            ssn_encrypted=ssn, address=address.strip(), city=city.strip(), state=state, zip_code=zip_code,
+                            filing_status=filing_status, created_at=datetime.now().isoformat())
+        store.save_taxpayer(taxpayer)
+        store.set_taxpayer_details(taxpayer.id, {"spouse_first_name": spouse_first_name.strip(),
+                                                 "spouse_last_name": spouse_last_name.strip(), "spouse_ssn": spouse_ssn})
+    finally:
+        store.close()
     return JSONResponse(content={"id": taxpayer.id, "name": f"{first_name} {last_name}"})
+
+
+_DETAIL_COLUMNS = ("first_name", "last_name", "address", "city", "state", "zip", "spouse_first_name", "spouse_last_name")
+
+
+@app.get("/api/taxpayers/{taxpayer_id}")
+def get_taxpayer(taxpayer_id: str):
+    """The client's details for the edit dialog. SSNs only masked: the clear value never goes back to the page."""
+    from yoraito_tax.secure import mask_ssn
+    store = TaxStore()
+    try:
+        row = store.conn.execute(f"SELECT {', '.join(_DETAIL_COLUMNS)}, ssn_encrypted, spouse_ssn_encrypted FROM taxpayers WHERE id = ?",
+                                 [taxpayer_id]).fetchone()
+    finally:
+        store.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Taxpayer not found")
+    out = {k: (v or "") for k, v in zip(_DETAIL_COLUMNS, row)}
+    return JSONResponse(content={**out, "ssn_masked": mask_ssn(row[-2]), "spouse_ssn_masked": mask_ssn(row[-1])})
+
+
+@app.post("/api/taxpayers/{taxpayer_id}")
+def update_taxpayer(taxpayer_id: str, first_name: str = Form(...), last_name: str = Form(...), ssn: str = Form(""),
+                    address: str = Form(""), city: str = Form(""), state: str = Form(""), zip_code: str = Form(""),
+                    spouse_first_name: str = Form(""), spouse_last_name: str = Form(""), spouse_ssn: str = Form("")):
+    """Name, address and spouse as typed (a blank address field clears it). A blank SSN keeps the stored one, since the
+    page only ever sees it masked."""
+    from yoraito_tax.secure import protect_ssn
+    if not first_name.strip() or not last_name.strip():
+        raise HTTPException(status_code=400, detail="First and last name are needed")
+    ssn, spouse_ssn, zip_code = _clean_ssn(ssn), _clean_ssn(spouse_ssn, "Spouse's SSN"), _clean_zip(zip_code)
+    store = TaxStore()
+    try:
+        if not store.conn.execute("SELECT 1 FROM taxpayers WHERE id = ?", [taxpayer_id]).fetchone():
+            raise HTTPException(status_code=404, detail="Taxpayer not found")
+        values = {"first_name": first_name.strip(), "last_name": last_name.strip(), "address": address.strip(), "city": city.strip(),
+                  "state": state.strip().upper(), "zip": zip_code, "spouse_first_name": spouse_first_name.strip(),
+                  "spouse_last_name": spouse_last_name.strip()}
+        if ssn:
+            values["ssn_encrypted"] = protect_ssn(ssn)
+        if spouse_ssn:
+            values["spouse_ssn_encrypted"] = protect_ssn(spouse_ssn)
+        store.conn.execute(f"UPDATE taxpayers SET {', '.join(f'{k} = ?' for k in values)} WHERE id = ?", [*values.values(), taxpayer_id])
+    finally:
+        store.close()
+    return get_taxpayer(taxpayer_id)
 
 
 @app.post("/api/return")
