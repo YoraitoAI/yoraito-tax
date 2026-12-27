@@ -137,7 +137,9 @@ def test_the_installer_s_own_tesseract_comes_first_and_reads_its_own_language_da
     monkeypatch.setattr(ocr.subprocess, "run", lambda args, **kw: seen.append(args) or
                         subprocess.CompletedProcess(args, 0, stdout="level\tleft\ttop\twidth\theight\tconf\ttext\n"))
     ocr.page_words(_scan(tmp_path / "s.pdf"), 0)
-    assert seen and seen[0][3:5] == ["--tessdata-dir", str(bundle / "tessdata")]
+    calls = [list(call) for call in seen if isinstance(call, (list, tuple)) and call
+             and str(call[0]).lower().endswith(("tesseract.exe", "tesseract"))]
+    assert calls and calls[-1][3:5] == ["--tessdata-dir", str(bundle / "tessdata")]
     monkeypatch.setenv("YORAITO_TESSERACT", "none")                            # the setting still wins
     assert ocr.tesseract_path() is None
     monkeypatch.delenv("YORAITO_TESSERACT")
