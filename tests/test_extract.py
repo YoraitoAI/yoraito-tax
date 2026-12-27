@@ -155,3 +155,96 @@ def test_parse_pdf_without_a_model_uses_only_the_boxes(tmp_path):
     items = items_from_document(data, "r", "d")
     assert sorted((i.type, i.amount) for i in items) == [
         ("medicare_wages", 75000.0), ("social_security_wages", 75000.0), ("wages", 75000.0), ("withholding", 12000.0)]
+
+
+def _overprinted_w2(path):
+    """A W-2 printed the way some payroll and IRS PDFs make text look bold: every string drawn twice, a fraction of a
+    point apart and at a slightly different size."""
+    c = canvas.Canvas(str(path), pagesize=(612, 792))
+    rows = [(40, 760, "Form W-2 Wage and Tax Statement 2025"), (40, 710, "b Employer identification number (EIN)"),
+            (40, 700, "12-3456789"), (300, 710, "1 Wages, tips, other compensation"), (305, 699, "22,970.00"),
+            (450, 710, "2 Federal income tax withheld"), (455, 699, "1,111.00"), (40, 690, "c Employer's name"),
+            (40, 680, "The Green Ladies")]
+    for x, y, text in rows:
+        for dx, dy, size in ((0, 0, 7), (0.4, 0.1, 7.01)):
+            c.setFont("Helvetica", size)
+            c.drawString(x + dx, y + dy, text)
+    c.save()
+    return str(path)
+
+
+def test_overprinted_text_is_read_once(tmp_path):
+    found = extract_boxes(_overprinted_w2(tmp_path / "bold.pdf"), "w2")
+    # "22,970.00" would read "2222,,997700..00" and no box would be found; "1,111.00" keeps its real repeated ones
+    assert (found["wages"]["value"], found["federal_withheld"]["value"]) == (22970.0, 1111.0)
+    assert found["employer_ein"]["value"] == "12-3456789"
+
+
+def test_a_known_form_with_no_amount_read_is_flagged(tmp_path):
+    c = canvas.Canvas(str(tmp_path / "blank.pdf"), pagesize=(612, 792))
+    c.setFont("Helvetica", 7)
+    c.drawString(40, 760, "Form W-2 Wage and Tax Statement 2025")
+    c.drawString(300, 710, "1 Wages, tips, other compensation")
+    c.drawString(450, 710, "2 Federal income tax withheld")
+    c.save()
+    with patch("yoraito_tax.parser.get_llm_call", return_value=None):
+        doc_type, data = parse_pdf(str(tmp_path / "blank.pdf"))
+    assert doc_type == "w2"
+    assert data["_warnings"] == ["No amounts could be read from this W-2. Nothing from it counts in the return until "
+                                 "each box is entered."]
+    with patch("yoraito_tax.parser.get_llm_call", return_value=None):
+        assert "_warnings" not in parse_pdf(_w2(tmp_path / "w2.pdf"))[1]       # a readable W-2 has no warning
+
+
+def test_unreadable_text_is_flagged():
+    from yoraito_tax.parser import reading_warnings
+    # A font with no map back to letters: "Southwest Airlines 29,513" comes out shifted, with control characters
+    garbled = "6RXWKZHVW\x03$LUOLQHV\x03\x15\x1c\x0f\x18\x14\x16 " * 3
+    warnings = reading_warnings(garbled, "w2", {})
+    assert warnings[0].startswith("Part of this PDF's text cannot be read")
+    assert warnings[1].startswith("No amounts could be read from this W-2")
+    assert reading_warnings("1 Wages, tips, other compensation 22,970.00", "w2",
+                            {"wages": {"value": 22970.0}}) == []
+    assert reading_warnings("anything", "other", {}) == []                     # no box labels to expect
+
+
+def test_a_value_under_the_next_box_is_that_boxs(tmp_path):
+    # Real W-2s print the amounts in a larger font, at slightly different heights: box 2's "1,640" sits a point above
+    # box 1's "19,500" and must not be taken for box 1
+    c = canvas.Canvas(str(tmp_path / "w2.pdf"), pagesize=(612, 792))
+    c.setFont("Helvetica", 6)
+    c.drawString(40, 760, "Form W-2 Wage and Tax Statement 2025")
+    c.drawString(340, 720, "1 Wages, tips, other compensation")
+    c.drawString(462, 720, "2 Federal income tax withheld")
+    c.setFont("Helvetica", 11)
+    c.drawString(350, 707, "19,500")
+    c.drawString(477, 708, "1,640")
+    c.save()
+    found = extract_boxes(str(tmp_path / "w2.pdf"), "w2")
+    assert (found["wages"]["value"], found["federal_withheld"]["value"]) == (19500.0, 1640.0)
+
+
+def test_names_start_at_the_left_and_stop_at_the_next_box(tmp_path):
+    c = canvas.Canvas(str(tmp_path / "w2.pdf"), pagesize=(612, 792))
+    c.setFont("Helvetica", 6)
+    c.drawString(40, 760, "Form W-2 Wage and Tax Statement 2025")
+    c.drawString(42, 700, "c Employer's name, address, and ZIP code")
+    c.drawString(462, 700, "4 Social security tax withheld")
+    c.setFont("Helvetica", 11)
+    c.drawString(56, 686.01, "The")                       # a hair lower than the next word, as real PDFs place them
+    c.drawString(79, 686, "Green Ladies")
+    c.drawString(475, 688, "1,424")                       # box 4's amount, on the same line far to the right
+    c.save()
+    assert extract_boxes(str(tmp_path / "w2.pdf"), "w2")["employer"]["value"] == "The Green Ladies"
+
+
+def test_the_official_1099_payer_label_runs_over_two_lines(tmp_path):
+    c = canvas.Canvas(str(tmp_path / "r.pdf"), pagesize=(612, 792))
+    c.setFont("Helvetica", 6)
+    c.drawString(40, 760, "Form 1099-R Distributions From Pensions, Annuities, Retirement 2025")
+    c.drawString(40, 740, "PAYER'S name, street address, city or town, state or province,")
+    c.drawString(40, 733, "country, ZIP or foreign postal code, and telephone no.")
+    c.setFont("Helvetica", 10)
+    c.drawString(45, 718, "Primrose Retirement Fund")
+    c.save()
+    assert extract_boxes(str(tmp_path / "r.pdf"), "1099_r")["payer"]["value"] == "Primrose Retirement Fund"

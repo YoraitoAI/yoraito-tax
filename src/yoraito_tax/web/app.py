@@ -572,7 +572,8 @@ def get_document(doc_id: str):
     return JSONResponse(content={"doc_id": doc_id, "type": doc["type"], "review_status": doc.get("review_status"),
                                  "file": data.get("_source_name"),
                                  "values": data.get("_sources", {}), "proposed": data.get("_proposed", {}),
-                                 "corrections": data.get("_corrections", {})})
+                                 "corrections": data.get("_corrections", {}),
+                                 "warnings": data.get("_warnings", [])})
 
 
 @app.post("/api/documents/{doc_id}/review")

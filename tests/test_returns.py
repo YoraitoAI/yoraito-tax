@@ -104,6 +104,17 @@ def test_the_review_step(tmp_path):
     store.close()
 
 
+def test_reading_warnings_reach_the_review(tmp_path, no_model):
+    blank = _pdf(tmp_path / "blank.pdf", W2[0], [(label, "") for label, _ in W2[1]])
+    store = TaxStore()
+    _taxpayer(store, "6")
+    done = ingest_document(store, blank, "6", 2025)
+    store.close()
+    assert done["warnings"] == ["No amounts could be read from this W-2. Nothing from it counts in the return until "
+                                "each box is entered."]
+    assert TestClient(app).get(f"/api/documents/{done['doc_id']}").json()["warnings"] == done["warnings"]
+
+
 def test_review_over_the_web_and_mcp(tmp_path, no_model):
     w2 = _pdf(tmp_path / "w2.pdf", *W2)
     store = TaxStore()
