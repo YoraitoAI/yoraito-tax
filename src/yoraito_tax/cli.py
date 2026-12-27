@@ -278,6 +278,8 @@ def main(argv=None):
         done = ingest_document(store, args.file, args.taxpayer_id, args.year, accept_proposals=args.accept_proposals)
         store.close()
         print(f"Ingested document: {done['type']} (id: {done['doc_id']}, to review)")
+        for warning in done["warnings"]:
+            print(f"  Warning: {warning}")
         for field, found in done["values"].items():
             print(f"  {field} = {found['value']} (page {found['page']}: \"{found['quote']}\")")
         for field, p in done["proposed"].items():

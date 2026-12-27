@@ -131,12 +131,53 @@ CODE_LABELS: dict[str, dict[str, str]] = {"1099_r": {"distribution_code": "7 Dis
 TICK_LABELS: dict[str, dict[str, str]] = {"1099_r": {"ira_sep_simple": "IRA/"}}
 _CODE = re.compile(r"^[0-9A-HJ-NP-Z]{1,2}$")                 # "7", "G", "1B" (IRS codes: no I or O)
 _TICKS = {"X", "x", "✓", "✔", "☒", "■"}
+# The official 1099 label runs over two lines ("PAYER'S name, street address, city or town, state or province, /
+# country, ZIP or foreign postal code, and telephone no."): the second line is the label, not the payer's name
+_LABEL_CONTINUED = re.compile(r"\b(ZIP|postal code|telephone no|street address|city or town|state or province)\b", re.I)
 _DATE = re.compile(r"^(\d{1,2}/\d{1,2}/\d{2,4}|\d{4}-\d{2}-\d{2}|various|inherited)$", re.I)
 
 _AMOUNT = re.compile(r"^\(?\$?-?(\d{1,3}(,\d{3})+|\d+)(\.\d{2})?\)?$")
 _EIN = re.compile(r"^\d{2}-\d{7}$")
 _SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b|\b(?<!\d)\d{9}(?!\d)\b")
 _EIN_ANY = re.compile(r"\b\d{2}-\d{7}\b")
+
+
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+UNREADABLE_MIN = 10       # control characters in a document's text that mean part of it cannot be read
+
+
+def readable(page):
+    """A pdfplumber page with overprinted characters removed. Some payroll and IRS PDFs print every character twice: to
+    look bold, or because a flattened form field sits on the text it was filled from, in another font. Read as is,
+    "22,970" comes out as "2222,,997700" and no box is found. A twin is the same character on the same line, less than
+    40% of its own width from the other, whatever its font or size; two real characters side by side ("ll", "00") are a
+    whole width apart, so they stay."""
+    seen: dict[str, list[dict]] = {}
+    twins = set()
+    for c in sorted(page.chars, key=lambda c: (c["top"], c["x0"])):
+        text = c.get("text", "")
+        if not text.strip():
+            continue
+        width = max(c["x1"] - c["x0"], 0.1)
+        near = seen[text] = [o for o in seen.get(text, []) if c["top"] - o["top"] <= max(1.0, 0.15 * o["size"])]
+        if any(abs(o["top"] - c["top"]) <= max(1.0, 0.15 * c["size"])
+               and abs(o["x0"] - c["x0"]) < 0.4 * max(width, o["x1"] - o["x0"]) for o in near):
+            twins.add(_char_key(c))
+        else:
+            near.append(c)
+    if not twins:
+        return page
+    return page.filter(lambda obj: obj.get("object_type") != "char" or _char_key(obj) not in twins)
+
+
+def _char_key(c: dict) -> tuple:
+    return c.get("text"), round(c["x0"], 3), round(c["top"], 3), c.get("fontname"), round(c.get("size", 0), 3)
+
+
+def control_characters(text: str) -> int:
+    """How many control characters a document's text holds. A PDF whose fonts carry no map back to letters gives them
+    (and shifted letters, "6RXWKZHVW" for "Southwest") instead of its words; a readable PDF gives none."""
+    return len(_CONTROL.findall(text or ""))
 
 
 def _norm(text: str) -> str:
@@ -213,8 +254,12 @@ def _value_near(words: list[dict], label: dict, want_id: bool, others: list[dict
                                          for o in words)]
     if right:
         return min(right, key=lambda w: w["x0"])
+    def next_column(w):
+        # Under the label of the box beside this one ("19,500" under box 1, "1,640" under box 2 on a W-2): that box's
+        return any(abs(o["top"] - label["top"]) <= 4 and label["x0"] < o["x0"] <= w["x0"] for o in others)
+
     below = [w for w in words if ok(w) and label["bottom"] - 1 <= w["top"] <= label["bottom"] + 30
-             and label["x0"] - 20 <= w["x0"] <= label["x0"] + 220 and not claimed(w)]
+             and label["x0"] - 20 <= w["x0"] <= label["x0"] + 220 and not claimed(w) and not next_column(w)]
     return min(below, key=lambda w: (w["top"] - label["bottom"], abs(w["x0"] - label["x0"]))) if below else None
 
 
@@ -258,14 +303,27 @@ def _text_under(words: list[dict], label: dict, others: list[dict], date: bool) 
         first = min(fields, key=lambda w: (w["top"], w["x0"]))
         text = str(first["text"]).splitlines()[0].strip()
     else:
-        printed = [w for w in words if not w.get("field") and label["bottom"] - 1 < w["top"] <= label["bottom"] + 18
-                   and label["x0"] - 10 <= w["x0"] <= label["x0"] + 60 and not taken(w)]
-        if not printed:
-            return None
-        first = min(printed, key=lambda w: (w["top"], w["x0"]))
+        start, printed = label["bottom"], []
+        while True:
+            printed = [w for w in words if not w.get("field") and start - 1 < w["top"] <= start + 18
+                       and label["x0"] - 10 <= w["x0"] <= label["x0"] + 60 and not taken(w)]
+            if not printed:
+                return None
+            top = min(w["top"] for w in printed)                 # the first line; its leftmost word starts it
+            first = min((w for w in printed if w["top"] - top <= 3), key=lambda w: w["x0"])
+            rest = " ".join(w["text"] for w in sorted((w for w in words if abs(w["top"] - first["top"]) <= 3
+                                                       and w["x0"] >= first["x0"]), key=lambda w: w["x0"]))
+            if not _LABEL_CONTINUED.search(rest):
+                break
+            start = max(w["bottom"] for w in printed if w["top"] - top <= 3)    # the label's next line: skip it
         line = sorted([w for w in words if not w.get("field") and abs(w["top"] - first["top"]) <= 3
                        and w["x0"] >= first["x0"]], key=lambda w: w["x0"])
-        text = " ".join(w["text"] for w in line).strip()
+        kept = line[:1]
+        for w in line[1:]:                                      # a wide gap ends the name: past it is another box
+            if w["x0"] - kept[-1]["x1"] > 3 * max(first["bottom"] - first["top"], 1):
+                break
+            kept.append(w)
+        text = " ".join(w["text"] for w in kept).strip()
     if not date:
         text = re.split(r",\s+\d", text)[0].strip()              # "Agency, 33 S State St": the name only
     if not text or (date and not _DATE.match(text)) or (not date and _AMOUNT.match(text)):
@@ -346,14 +404,14 @@ def extract_text_fields(path: str, doc_type: str, typed: dict | None = None) -> 
     found: dict[str, dict] = {}
     with pdfplumber.open(path) as pdf:
         for index, page in enumerate(pdf.pages):
-            words = page.extract_words(keep_blank_chars=False, use_text_flow=False) + typed.get(index, [])
+            words = readable(page).extract_words(keep_blank_chars=False, use_text_flow=False) + typed.get(index, [])
             lines = _lines([w for w in words if not w.get("field")])
             places = {f: _find_label(lines, label) for f, label in labels.items() if f not in found}
             places = {f: where for f, where in places.items() if where}
             for field, where in places.items():
                 hit = _text_under(words, where, [o for f, o in places.items() if f != field],
                                   field.startswith("date_"))
-                if hit:
+                if hit and not control_characters(hit["text"]):        # garbled text is not a name
                     found[field] = {"value": hit["text"], "quote": f"{where['text']} {hit['text']}",
                                     "page": index + 1, "method": "form_field" if hit.get("field") else "text"}
     return found
@@ -370,7 +428,7 @@ def extract_boxes(path: str, doc_type: str) -> dict[str, dict]:
     typed = _field_words(path)
     with pdfplumber.open(path) as pdf:
         for index, page in enumerate(pdf.pages):
-            words = page.extract_words(keep_blank_chars=False, use_text_flow=False) + typed.get(index, [])
+            words = readable(page).extract_words(keep_blank_chars=False, use_text_flow=False) + typed.get(index, [])
             lines = _lines([w for w in words if not w.get("field")])
             places = {field: _find_label(lines, label) for field, label in labels.items() if field not in found}
             places = {field: where for field, where in places.items() if where}
