@@ -17,6 +17,7 @@ import re
 
 from .models import DocumentType
 from .llm import get_llm_call
+from .extract import readable
 
 
 def detect_document_type(text: str) -> DocumentType:
@@ -76,7 +77,7 @@ def _ticked_term(path: str) -> str | None:
         with pdfplumber.open(path) as pdf:
             for page, plumbed in zip(reader.pages, pdf.pages):
                 height = float(page.mediabox.height)
-                words = plumbed.extract_words()
+                words = readable(plumbed).extract_words()
                 for annot in page.get("/Annots") or []:
                     a = annot.get_object()
                     state = a.get("/AS")
@@ -106,9 +107,9 @@ def _extract_text_from_pdf(path: str) -> str:
     text = ""
     with pdfplumber.open(path) as pdf:
         for page in pdf.pages:
-            page_text = page.extract_text() or ""
+            page_text = readable(page).extract_text() or ""
             text += page_text + "\n"
-            tables = page.extract_tables()
+            tables = readable(page).extract_tables()
             for table in tables:
                 for row in table:
                     if row:
@@ -125,7 +126,7 @@ def _extract_tables_from_pdf(path: str) -> list:
     tables = []
     with pdfplumber.open(path) as pdf:
         for page in pdf.pages:
-            page_tables = page.extract_tables()
+            page_tables = readable(page).extract_tables()
             if page_tables:
                 tables.extend(page_tables)
     return tables
@@ -319,6 +320,21 @@ def form_year(text: str) -> int | None:
     return None
 
 
+def reading_warnings(text: str, doc_type: str, boxes: dict) -> list[str]:
+    """What a person must know before trusting what was read: a known form that gave no amount at all (it would add
+    nothing to the return, silently), and a text layer that is partly unreadable (values may be missing or wrong)."""
+    from .extract import BOX_LABELS, ID_FIELDS, UNREADABLE_MIN, control_characters
+    kind = {"w2": "W-2", "k1": "K-1"}.get(doc_type, doc_type.upper().replace("_", "-"))
+    warnings = []
+    if control_characters(text) >= UNREADABLE_MIN:
+        warnings.append("Part of this PDF's text cannot be read (its fonts have no map back to letters), so values may "
+                        "be missing or wrong. Check every box against the paper form.")
+    if doc_type in BOX_LABELS and not any(f in BOX_LABELS[doc_type] and f not in ID_FIELDS for f in boxes):
+        warnings.append(f"No amounts could be read from this {kind}. Nothing from it counts in the return until each "
+                        "box is entered.")
+    return warnings
+
+
 def parse_pdf(path: str, names: list[str] | None = None) -> tuple:
     """Parse a PDF tax document. Returns (doc_type, extracted_data).
 
@@ -378,6 +394,9 @@ def parse_pdf(path: str, names: list[str] | None = None) -> tuple:
             ticked = _ticked_term(path)
             if ticked:
                 data["_term"] = ticked
+    warnings = reading_warnings(text, doc_type.value, boxes)
+    if warnings:
+        data["_warnings"] = warnings
     if proposed:
         data["_proposed"] = proposed
     # SSNs never reach the store in clear text: the preview and the proposals' quotes are redacted (names stay)
