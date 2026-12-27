@@ -45,8 +45,10 @@ jobs:
           $tess = "desktop\stage\backend\tax-backend\_internal\tesseract\tesseract.exe"
           if (-not (Test-Path $tess)) { throw "Tesseract was not packaged: $tess" }
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          $version = & $tess --version 2>&1 | Select-Object -First 1
-          if ($LASTEXITCODE -ne 0) { throw "The packaged Tesseract did not start: $version" }
+          $out = & $tess --version 2>&1       # all of it first: cutting the pipeline short would stop the program
+          $code = $LASTEXITCODE
+          $version = ($out | Select-Object -First 1)
+          if ($code -ne 0 -or "$version" -notmatch "5\.4\.0\.20240606") { throw "The packaged Tesseract did not start ($code): $out" }
           Write-Host "Packaged $version"
       - name: Add Tesseract's notices to the release's third-party notices
         shell: pwsh
