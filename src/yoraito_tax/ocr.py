@@ -6,8 +6,9 @@ rendered (pypdfium2, which pdfplumber already uses) and read by the Tesseract pr
 come back with their positions in PDF points, so the box-label reader in extract.py works on them unchanged.
 
 Tesseract is a program, not a Python package: it is found from YORAITO_TESSERACT (a path, or "none" to turn OCR
-off), then the PATH, then where its installers put it. Without it, nothing changes: the page is reported as unreadable, as before. Nothing is sent
-anywhere: the page image stays on this computer.
+off), then the copy the Windows installer ships (desktop/fetch_tesseract.py puts it beside the packaged backend), then
+the PATH, then where Tesseract's own installers put it. Without it, nothing changes: the page is reported as
+unreadable, as before. Nothing is sent anywhere: the page image stays on this computer.
 
 OCR misreads digits now and then, so parser.parse_pdf makes every value read this way a proposal that counts only
 once a person accepts it.
@@ -20,6 +21,7 @@ import io
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from functools import lru_cache
 from pathlib import Path
@@ -33,6 +35,13 @@ _INSTALLED = [r"C:\Program Files\Tesseract-OCR\tesseract.exe", r"C:\Program File
               "/opt/homebrew/bin/tesseract", "/usr/local/bin/tesseract", "/usr/bin/tesseract"]
 
 
+def bundled_path() -> str | None:
+    """The Tesseract the Windows installer ships inside the packaged backend (PyInstaller's folder), if any."""
+    base = getattr(sys, "_MEIPASS", None)
+    exe = Path(base) / "tesseract" / ("tesseract.exe" if os.name == "nt" else "tesseract") if base else None
+    return str(exe) if exe and exe.is_file() else None
+
+
 def tesseract_path() -> str | None:
     """The Tesseract program to use, or None when it is not installed."""
     configured = os.environ.get("YORAITO_TESSERACT", "").strip()
@@ -40,6 +49,9 @@ def tesseract_path() -> str | None:
         return None                                          # OCR turned off
     if configured:
         return configured if Path(configured).is_file() else None
+    bundled = bundled_path()
+    if bundled:
+        return bundled
     found = shutil.which("tesseract")
     if found:
         return found
@@ -83,7 +95,9 @@ def _page_words(path: str, _mtime: float, _size: int, index: int, exe: str) -> t
     with tempfile.TemporaryDirectory(prefix="yoraito-ocr-") as tmp:
         png = Path(tmp) / "page.png"
         image.save(png)
-        run = subprocess.run([exe, str(png), "stdout", "--psm", "3", "tsv"], capture_output=True, text=True,
+        # the shipped copy reads its own language data, whatever TESSDATA_PREFIX another install may have set
+        own = ["--tessdata-dir", str(Path(exe).parent / "tessdata")] if exe == bundled_path() else []
+        run = subprocess.run([exe, str(png), "stdout", *own, "--psm", "3", "tsv"], capture_output=True, text=True,
                              timeout=TIMEOUT, encoding="utf-8", errors="replace",
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if run.returncode != 0:
