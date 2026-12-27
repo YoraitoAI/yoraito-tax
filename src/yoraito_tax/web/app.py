@@ -569,7 +569,12 @@ def get_document(doc_id: str):
     if doc is None:
         raise HTTPException(status_code=404, detail="Document not found")
     data = doc.get("extracted_data") or {}
+    from yoraito_tax.extract import BOX_LABELS, TEXT_LABELS
+    # Every box this form has, so a person can enter one the reader missed (or that a scan does not show)
+    boxes = [[field, label] for labels in (BOX_LABELS.get(doc["type"], {}), TEXT_LABELS.get(doc["type"], {}))
+             for field, label in labels.items()]
     return JSONResponse(content={"doc_id": doc_id, "type": doc["type"], "review_status": doc.get("review_status"),
+                                 "boxes": boxes,
                                  "file": data.get("_source_name"),
                                  "values": data.get("_sources", {}), "proposed": data.get("_proposed", {}),
                                  "corrections": data.get("_corrections", {}),

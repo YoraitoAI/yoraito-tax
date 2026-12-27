@@ -96,22 +96,43 @@ async function upload(files) {
 async function showReview(docId) {
   openDoc = docId;
   const d = await (await api(`/api/documents/${docId}`)).json();
-  const values = Object.entries(d.values), proposed = Object.entries(d.proposed);
+  const proposed = Object.entries(d.proposed), labels = Object.fromEntries(d.boxes || []);
+  // The boxes read from the document, then any a person entered that the reader did not find
+  const values = [...Object.entries(d.values),
+    ...Object.keys(d.corrections).filter(f => !(f in d.values)).map(f => [f, {value: "", quote: "entered by you", page: "—"}])];
+  const row = (f, value, quote, page) => `<tr><td>${esc(labels[f] || f.replaceAll("_", " "))}</td>
+      <td class="num"><input type="text" data-field="${esc(f)}" value="${esc(value)}" aria-label="${esc(labels[f] || f)}"></td>
+      <td class="quote">${esc(quote)}</td><td>${esc(page)}</td></tr>`;
+  const missing = () => (d.boxes || []).filter(([f]) => !document.querySelector(`[data-field="${CSS.escape(f)}"]`));
   $("review").innerHTML = `<div class="review"><h4>Review ${esc(kind(d.type))} ${esc(docId)}${d.file ? ` · ${esc(d.file)}` : ""}</h4>
     ${(d.warnings || []).map(w => `<p class="note" role="alert">${esc(w)}</p>`).join("")}
-    <table><thead><tr><th>Field</th><th class="num">Value</th><th>Found as</th><th>Page</th></tr></thead><tbody>
-    ${values.map(([f, v]) => `<tr><td>${esc(f.replaceAll("_", " "))}</td>
-      <td class="num"><input type="text" data-field="${esc(f)}" value="${esc(d.corrections[f] ? d.corrections[f].value : v.value)}" aria-label="${esc(f)}"></td>
-      <td class="quote">${esc(v.quote)}</td><td>${v.page}</td></tr>`).join("") || `<tr><td colspan="4" class="src">No box values were found.</td></tr>`}
+    <table><thead><tr><th>Field</th><th class="num">Value</th><th>Found as</th><th>Page</th></tr></thead><tbody id="review-rows">
+    ${values.map(([f, v]) => row(f, d.corrections[f] ? d.corrections[f].value : v.value, v.quote, v.page)).join("")
+      || `<tr id="no-values"><td colspan="4" class="src">No box values were found.</td></tr>`}
     </tbody></table>
+    ${(d.boxes || []).length ? `<div class="row-end" style="justify-content:flex-start;gap:8px;margin-top:10px">
+      <label for="add-box" class="src">Add a box the reader missed</label><select id="add-box"></select>
+      <input type="text" id="add-value" aria-label="Amount for the box" placeholder="Amount as printed">
+      <button class="btn small ghost" id="add-box-btn" type="button">Add</button></div>` : ""}
     ${proposed.length ? `<h4 style="margin-top:14px">Proposed (not counted until you accept)</h4><table><tbody>
       ${proposed.map(([f, p]) => `<tr><td><label><input type="checkbox" data-accept="${esc(f)}"> ${esc(f.replaceAll("_", " "))}</label></td>
         <td class="num">${esc(plain(p.value))}</td><td class="quote">${esc(p.quote)}</td><td class="src">${esc(p.method)}</td></tr>`).join("")}</tbody></table>` : ""}
     <div class="row-end"><button class="btn" id="save-review">Mark reviewed</button></div></div>`;
+  const fillMissing = () => { if ($("add-box")) $("add-box").innerHTML = missing().map(([f, label]) =>
+    `<option value="${esc(f)}">${esc(label)}</option>`).join(""); };
+  fillMissing();
+  if ($("add-box-btn")) $("add-box-btn").onclick = () => {
+    const f = $("add-box").value, value = $("add-value").value.trim();
+    if (!f || !value) { toast("Choose a box and type its amount"); return; }
+    if ($("no-values")) $("no-values").remove();
+    $("review-rows").insertAdjacentHTML("beforeend", row(f, value, "entered by you", "—"));
+    $("add-value").value = ""; fillMissing();
+  };
   $("save-review").onclick = async () => {
     const corrections = {};
     document.querySelectorAll("[data-field]").forEach(i => {
-      const original = d.values[i.dataset.field].value, raw = i.value.replace(/[$,]/g, "");
+      const was = d.values[i.dataset.field] || d.corrections[i.dataset.field];
+      const original = was ? was.value : "", raw = i.value.replace(/[$,]/g, "");
       const value = isNaN(Number(raw)) || raw === "" ? i.value : Number(raw);
       if (String(value) !== String(original)) corrections[i.dataset.field] = value;
     });
