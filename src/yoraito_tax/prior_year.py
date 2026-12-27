@@ -25,7 +25,7 @@ import re
 import uuid
 from pathlib import Path
 
-from .extract import _field_words, _lines, _tokens
+from .extract import _field_words, _lines, _tokens, readable
 
 LINE_IDS = ["1a", "1b", "1c", "1d", "1e", "1f", "1g", "1h", "1i", "1z", "2a", "2b", "3a", "3b", "4a", "4b", "5a", "5b",
             "6a", "6b", "7", "7a", "8", "9", "10", "11", "11a", "11b", "12", "12e", "13", "13a", "13b", "14", "15", "16", "17",
@@ -75,7 +75,7 @@ def _page_words(path: str) -> list[list[dict]]:
     out = []
     with pdfplumber.open(path) as pdf:
         for index, page in enumerate(pdf.pages):
-            out.append(page.extract_words() + typed.get(index, []) + ticked.get(index, []))
+            out.append(readable(page).extract_words() + typed.get(index, []) + ticked.get(index, []))
     return out
 
 

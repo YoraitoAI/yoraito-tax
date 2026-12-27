@@ -67,7 +67,7 @@ def _summary(doc_id: str, doc_type: str, return_id: str | None, data: dict, item
              status: str) -> dict:
     return {"doc_id": doc_id, "type": doc_type, "return_id": return_id, "review_status": status,
             "values": data.get("_sources", {}), "proposed": data.get("_proposed", {}),
-            "corrections": data.get("_corrections", {}),
+            "corrections": data.get("_corrections", {}), "warnings": data.get("_warnings", []),
             "items": [{"type": i.type, "amount": i.amount, "description": i.description} for i in items],
             "deductions": [{"type": d.type, "amount": d.amount} for d in deductions]}
 
