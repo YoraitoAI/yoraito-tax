@@ -577,7 +577,8 @@ def get_document(doc_id: str):
                                  "boxes": boxes,
                                  "file": data.get("_source_name"),
                                  "values": data.get("_sources", {}), "proposed": data.get("_proposed", {}),
-                                 "corrections": data.get("_corrections", {})})
+                                 "corrections": data.get("_corrections", {}),
+                                 "warnings": data.get("_warnings", [])})
 
 
 @app.post("/api/documents/{doc_id}/review")

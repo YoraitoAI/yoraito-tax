@@ -255,12 +255,12 @@ def _norm(text: str) -> str:
 def _document_text(path: str) -> str:
     """The document's printed text and the values typed into its form fields."""
     import pdfplumber
-    from .extract import _field_words
+    from .extract import _field_words, readable
     parts = []
     try:
         with pdfplumber.open(path) as pdf:
             for page in pdf.pages:
-                parts.append(page.extract_text() or "")
+                parts.append(readable(page).extract_text() or "")
     except Exception:
         pass
     for words in _field_words(path).values():

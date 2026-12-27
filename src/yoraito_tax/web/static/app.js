@@ -86,7 +86,8 @@ async function upload(files) {
   for (const file of files) {
     const fd = new FormData();
     fd.append("file", file); fd.append("taxpayer_id", current.taxpayer_id); fd.append("year", current.tax_year);
-    try { const done = await (await api("/api/ingest", {method: "POST", body: fd})).json(); openDoc = done.doc_id; toast(`${file.name}: read, to review`); }
+    try { const done = await (await api("/api/ingest", {method: "POST", body: fd})).json(); openDoc = done.doc_id;
+      toast((done.warnings || []).length ? `${file.name}: ${done.warnings[done.warnings.length - 1]}` : `${file.name}: read, to review`); }
     catch (e) { toast(`${file.name}: ${e.message}`); }
   }
   await loadReturns(current.id);
@@ -104,6 +105,7 @@ async function showReview(docId) {
       <td class="quote">${esc(quote)}</td><td>${esc(page)}</td></tr>`;
   const missing = () => (d.boxes || []).filter(([f]) => !document.querySelector(`[data-field="${CSS.escape(f)}"]`));
   $("review").innerHTML = `<div class="review"><h4>Review ${esc(kind(d.type))} ${esc(docId)}${d.file ? ` · ${esc(d.file)}` : ""}</h4>
+    ${(d.warnings || []).map(w => `<p class="note" role="alert">${esc(w)}</p>`).join("")}
     <table><thead><tr><th>Field</th><th class="num">Value</th><th>Found as</th><th>Page</th></tr></thead><tbody id="review-rows">
     ${values.map(([f, v]) => row(f, d.corrections[f] ? d.corrections[f].value : v.value, v.quote, v.page)).join("")
       || `<tr id="no-values"><td colspan="4" class="src">No box values were found.</td></tr>`}
