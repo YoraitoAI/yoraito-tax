@@ -3,12 +3,18 @@
     python desktop/fetch_tesseract.py                      (downloads the pinned build; needs 7-Zip)
     python desktop/fetch_tesseract.py --from-dir "C:\\Program Files\\Tesseract-OCR"
                                                            (copies from an install of the same version)
+    python desktop/fetch_tesseract.py --strip PATH\\TO\\strip.exe   (the GNU strip to use; --no-strip ships as built)
 
 The build is UB Mannheim's Windows build of Tesseract (the one tesseract-ocr.github.io points Windows users to),
 pinned by version and SHA-256. Its installer is never run: 7-Zip unpacks it. Only what reading a page needs is kept:
 tesseract.exe, the DLLs it loads (found by walking its imports for this version), English language data and the
 output configs (yoraito_tax.ocr asks for "tsv"). The training tools, other languages and the GUI pieces stay out.
 The licences of every shipped component travel with it (desktop/packaging/tesseract/).
+
+The build carries DWARF debug sections it never uses at run time (about 97 MB of libtesseract-5.dll's 101 MB).
+They are removed with GNU strip --strip-debug, which needs a strip that knows 64-bit Windows files (pe-x86-64):
+MinGW-w64's, MSYS2's or Strawberry Perl's. Every other section of every stripped file must still be byte-for-byte
+what UB Mannheim built, or the script stops: the program is the same, only the debug data is gone.
 
 The result is checked before the build uses it: the copy must report the pinned version and read a test image.
 """
@@ -18,6 +24,7 @@ import argparse
 import hashlib
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -102,6 +109,64 @@ def copy_program(source: Path) -> None:
     shutil.copy2(NOTICES / "NOTICE.txt", OUT / "NOTICE.txt")
 
 
+def strip_tool(given: str | None) -> str:
+    """A GNU strip that can write 64-bit Windows files."""
+    candidates = [given] if given else [
+        shutil.which("x86_64-w64-mingw32-strip"), shutil.which("strip"), r"C:\mingw64\bin\strip.exe",
+        r"C:\msys64\mingw64\bin\strip.exe", r"C:\msys64\ucrt64\bin\strip.exe", r"C:\Strawberry\c\bin\strip.exe"]
+    for candidate in candidates:
+        if not candidate or not Path(candidate).is_file():
+            continue
+        info = subprocess.run([candidate, "--info"], capture_output=True, text=True, timeout=60)
+        if info.returncode == 0 and "pe-x86-64" in info.stdout:
+            return candidate
+        if given:
+            sys.exit(f"{given} cannot write 64-bit Windows files (pe-x86-64 is not in its --info).")
+    sys.exit("No GNU strip for 64-bit Windows files was found (MinGW-w64, MSYS2 or Strawberry Perl have one). "
+             "Pass --strip PATH, or --no-strip to ship the files with their debug sections (about 100 MB more).")
+
+
+def sections(path: Path) -> dict[tuple[str, int], bytes]:
+    """A PE file's sections, by name and address, with their bytes (DWARF sections have long names: /n)."""
+    data = path.read_bytes()
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[pe:pe + 4] != b"PE\0\0":
+        sys.exit(f"{path} is not a PE file.")
+    count, = struct.unpack_from("<H", data, pe + 6)
+    symbols, nsymbols = struct.unpack_from("<II", data, pe + 12)
+    optional, = struct.unpack_from("<H", data, pe + 20)
+    out = {}
+    for i in range(count):
+        at = pe + 24 + optional + 40 * i
+        raw_name = data[at:at + 8].rstrip(b"\0").decode("ascii", "replace")
+        if raw_name.startswith("/"):                              # a long name, kept in the COFF string table
+            table = symbols + 18 * nsymbols + int(raw_name[1:])
+            raw_name = data[table:data.index(b"\0", table)].decode("ascii", "replace")
+        vsize, vaddr, rsize, rptr = struct.unpack_from("<IIII", data, at + 8)
+        out[(raw_name, vaddr)] = data[rptr:rptr + min(vsize, rsize)]
+    return out
+
+
+def program_sections(path: Path) -> dict[tuple[str, int], bytes]:
+    return {k: v for k, v in sections(path).items() if not k[0].startswith(".debug")}
+
+
+def strip_debug(folder: Path, tool: str) -> None:
+    """Remove the debug sections; every other section must come out unchanged."""
+    before = sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
+    for path in sorted(folder.glob("*.exe")) + sorted(folder.glob("*.dll")):
+        kept = program_sections(path)
+        subprocess.run([tool, "--strip-debug", str(path)], check=True, timeout=300)
+        after = program_sections(path)
+        if after != kept:
+            changed = sorted({k[0] for k in kept.keys() ^ after.keys()} |
+                             {k[0] for k in kept.keys() & after.keys() if kept[k] != after[k]})
+            sys.exit(f"strip changed more than the debug sections of {path.name}: {', '.join(changed)}")
+    after_size = sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
+    print(f"Removed the debug sections with {tool}: {before / 1e6:.0f} MB -> {after_size / 1e6:.0f} MB; "
+          "code and data sections unchanged.")
+
+
 def check(folder: Path) -> None:
     """The copy starts on its own (every DLL is there), is the pinned version and reads a test image."""
     from PIL import Image, ImageDraw, ImageFont
@@ -135,9 +200,13 @@ def check(folder: Path) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Put Tesseract OCR in desktop/stage/tesseract/ for the installer.")
     ap.add_argument("--from-dir", type=Path, help=f"copy from an existing Tesseract {VERSION} install instead")
+    ap.add_argument("--strip", help="the GNU strip to remove debug sections with (default: look on PATH and in "
+                                    "the usual MinGW-w64, MSYS2 and Strawberry Perl folders)")
+    ap.add_argument("--no-strip", action="store_true", help="ship the files with their debug sections")
     args = ap.parse_args()
     if sys.platform != "win32":
         sys.exit("The bundled Tesseract is the Windows build; run this on Windows.")
+    tool = None if args.no_strip else strip_tool(args.strip)      # before any copying: a missing tool stops early
     STAGE.mkdir(exist_ok=True)
     if args.from_dir:
         source = program_folder(args.from_dir)
@@ -146,6 +215,8 @@ def main() -> None:
         work.mkdir(exist_ok=True)
         source = program_folder(download_and_unpack(work))
     copy_program(source)
+    if tool:
+        strip_debug(OUT, tool)
     check(OUT)
 
 
