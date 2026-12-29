@@ -123,6 +123,10 @@ def build_backend(tool: dict) -> None:
     exe = out / name / (f"{name}.exe" if sys.platform == "win32" else name)
     if not exe.exists():
         sys.exit(f"The backend was not built: {exe} is missing.")
+    # A tool's own steps on the built backend folder, before the installer packs it: each entry of build.afterBackend
+    # is a command ("python" = this Python), run from the repo root with the backend folder as its last argument.
+    for command in build.get("afterBackend") or []:
+        run([sys.executable if command[0] == "python" else command[0], *command[1:], str(out / name)], ROOT)
 
 
 def build_mcp(tool: dict) -> Path | None:

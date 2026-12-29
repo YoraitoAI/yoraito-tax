@@ -41,3 +41,31 @@ def test_pages_run_under_the_desktop_csp(page, script):
     assert not re.search(r"\son[a-z]+\s*=", html), "inline on...= handlers are blocked by the desktop CSP"
     assert f'<script src="{script}"></script>' in html
     assert client.get(script, headers={installkey.KEY_HEADER: "k"}).status_code == 200
+
+
+def test_after_backend_steps_run_on_the_built_backend_folder(tmp_path, monkeypatch):
+    """build.afterBackend lets a tool change its packaged backend before the installer packs it."""
+    import importlib.util
+    import sys
+
+    spec = importlib.util.spec_from_file_location("build_desktop_under_test", DESKTOP / "build_desktop.py")
+    bd = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bd)
+    ran = []
+    folder = tmp_path / "backend" / "t-backend"
+
+    def fake_run(cmd, cwd, **kw):
+        if cmd[1:3] == ["-m", "PyInstaller"]:  # stands in for the build: leaves the backend executable behind
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / ("t-backend.exe" if sys.platform == "win32" else "t-backend")).touch()
+        else:
+            ran.append(cmd)
+
+    monkeypatch.setattr(bd, "STAGE", tmp_path)
+    monkeypatch.setattr(bd, "run", fake_run)
+    monkeypatch.setitem(sys.modules, "PyInstaller", object())
+    bd.build_backend({"id": "t", "build": {"afterBackend": [["python", "desktop/step.py", "--flag"]]}})
+    assert ran == [[sys.executable, "desktop/step.py", "--flag", str(folder)]]
+    ran.clear()
+    bd.build_backend({"id": "t", "build": {}})
+    assert ran == []
