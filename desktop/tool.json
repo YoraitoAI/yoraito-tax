@@ -48,6 +48,7 @@
         "tesseract"
       ]
     ],
+    "afterBackend": [["python", "desktop/fetch_tesseract.py", "--dedupe-backend"]],
     "hiddenImports": [
       "yoraito_tax.web.app"
     ],
