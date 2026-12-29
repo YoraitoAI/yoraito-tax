@@ -197,15 +197,74 @@ def check(folder: Path) -> None:
     print(f"Tesseract {VERSION} ready in {folder} ({size / 1e6:.0f} MB); it read the test image.")
 
 
+def pe_imports(path: Path) -> set[str]:
+    """The DLL names a Windows executable or library imports, delay-loaded ones included (lower case)."""
+    import pefile  # comes with PyInstaller on Windows, so it is there wherever the backend is built
+    pe = pefile.PE(str(path), fast_load=True)
+    try:
+        pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"],
+                                               pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT"]])
+        entries = [*getattr(pe, "DIRECTORY_ENTRY_IMPORT", []), *getattr(pe, "DIRECTORY_ENTRY_DELAY_IMPORT", [])]
+        return {e.dll.decode("ascii", "replace").lower() for e in entries}
+    finally:
+        pe.close()
+
+
+def dedupe_backend(backend: Path, imports_of=pe_imports, verify=None) -> None:
+    """Remove the second copy of Tesseract's DLLs that PyInstaller leaves at the top of the packaged backend.
+
+    tool.json adds desktop/stage/tesseract as data; PyInstaller still treats its DLLs as binaries and collects their
+    dependencies again into _internal/. Release 0.1.0-alpha.12 shipped all 26 twice (22.5 MB of exact copies, with no
+    NOTICE beside them). tesseract.exe loads its DLLs from its own folder, and a copy goes only when no other .exe, .dll
+    or .pyd in the backend imports that name and it is byte-for-byte the file in tesseract/. If any file cannot be
+    read, nothing is removed. Afterwards the bundled Tesseract must still start alone and read the test image.
+    """
+    internal = backend / "_internal"
+    folder = internal / "tesseract"
+    if not (folder / "tesseract.exe").is_file():
+        sys.exit(f"{folder} has no tesseract.exe: give the packaged backend folder (the one holding _internal/).")
+    copies = [internal / name for name in DLLS if (internal / name).is_file()]
+    names = {p.name.lower() for p in copies}
+    used: set[str] = set()
+    for path in sorted([*internal.rglob("*.dll"), *internal.rglob("*.pyd"), *backend.glob("*.exe")]):
+        if folder in path.parents or (path.parent == internal and path.name.lower() in names):
+            continue
+        try:
+            used |= imports_of(path)
+        except Exception as exc:  # noqa: BLE001 - unreadable means unknown, and unknown keeps every copy
+            print(f"Could not read the imports of {path.name} ({exc}); kept every copy of Tesseract's DLLs.")
+            copies = []
+            break
+    kept, freed = [], 0
+    for path in copies:
+        if path.name.lower() in used:
+            kept.append(f"{path.name} (imported by another file of the backend)")
+        elif sha256(path) != sha256(folder / path.name):
+            kept.append(f"{path.name} (not the same file as tesseract/{path.name})")
+        else:
+            freed += path.stat().st_size
+            path.unlink()
+    removed = len(copies) - len(kept)
+    print(f"Removed {removed} second copies of Tesseract's DLLs from the backend ({freed / 1e6:.1f} MB)."
+          + (f" Kept: {'; '.join(kept)}." if kept else ""))
+    (verify or check)(folder)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Put Tesseract OCR in desktop/stage/tesseract/ for the installer.")
     ap.add_argument("--from-dir", type=Path, help=f"copy from an existing Tesseract {VERSION} install instead")
     ap.add_argument("--strip", help="the GNU strip to remove debug sections with (default: look on PATH and in "
                                     "the usual MinGW-w64, MSYS2 and Strawberry Perl folders)")
     ap.add_argument("--no-strip", action="store_true", help="ship the files with their debug sections")
+    ap.add_argument("--dedupe-backend", type=Path, metavar="BACKEND",
+                    help="instead: remove the second copies of these DLLs from a packaged backend folder "
+                         "(tool.json runs this after the PyInstaller build)")
     args = ap.parse_args()
     if sys.platform != "win32":
         sys.exit("The bundled Tesseract is the Windows build; run this on Windows.")
+    if args.dedupe_backend:
+        dedupe_backend(args.dedupe_backend)
+        return
     tool = None if args.no_strip else strip_tool(args.strip)      # before any copying: a missing tool stops early
     STAGE.mkdir(exist_ok=True)
     if args.from_dir:
